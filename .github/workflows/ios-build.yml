@@ -56,16 +56,24 @@ jobs:
           xcodebuild -project "$PROJ" -list
           SCHEME="$(xcodebuild -project "$PROJ" -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin)["project"]; print((d.get("schemes") or d["targets"])[0])')"
           echo "scheme: $SCHEME"
+          # Godot 4.8's iOS template is a SwiftUI app. Built with a new Xcode, the
+          # SwiftUI module pulls in SwiftUICore.framework, which only exists on
+          # iOS 18+. A strong link makes dyld abort at launch on iOS 15-17
+          # ("Library not loaded: .../SwiftUICore.framework/SwiftUICore").
+          # Weak linking keeps the app startable on iOS 15.
           xcodebuild archive \
             -project "$PROJ" \
             -scheme "$SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/ios/App.xcarchive" \
+            OTHER_LDFLAGS='$(inherited) -weak_framework SwiftUICore' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIER=""
+          python3 tools/check_ios_links.py \
+            "$RUNNER_TEMP/ios/App.xcarchive/Products/Applications/App.app/App"
           mkdir -p "$RUNNER_TEMP/ios/Payload"
           cp -R "$RUNNER_TEMP/ios/App.xcarchive/Products/Applications/"*.app "$RUNNER_TEMP/ios/Payload/"
           cd "$RUNNER_TEMP/ios"
