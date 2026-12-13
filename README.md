@@ -47,7 +47,7 @@ installs without signing needs a paid Apple Developer account ($99 / year).
 | Garage menu | GARAGE button or the green pad | G |
 | Reset car | — | R |
 
-## The arena
+## The lot
 
 - Rounded road loop on a flat lot, 110 m × 110 m, with walls to keep the car in.
 - **Speed Trap** (right straight, blue gate posts): pass the first gate, then the
@@ -56,9 +56,36 @@ installs without signing needs a paid Apple Developer account ($99 / year).
 - **Drift Zone** (top-right corner, orange patch): slide with throttle or
   handbrake to build points. Leaving the zone converts points to cash (2 × points).
 - **Garage / Shop** (green pad in the middle): opens the buy and upgrade menu.
+- **Stunt Arena** (right side, orange markers): open space with three ramps and
+  crates. No walls, so you can enter and leave from any side.
+- **City blocks**: buildings around the outside, with colliders, so you can drive
+  between them.
+- **Coins**: gold coins on the road, in the arena and in the city. Each one pays
+  $25 and comes back after 6 seconds, so there is always something to collect.
 
-Cash starts at $2,000. Two cars: Starter Sedan ($1,500, AWD, planted) and Drift
-Coupe ($4,000, RWD, slides under power).
+## Quests
+
+One quest shows under the cash counter and the list repeats forever. Each one
+pays a bonus when it is done:
+
+| Quest | Reward |
+|---|---|
+| Collect 5 coins | $250 |
+| Score 120 drift points | $400 |
+| Collect 12 coins | $600 |
+| Hit 110 km/h in the speed trap | $800 |
+| Score 300 drift points | $900 |
+| Collect 20 coins | $1,200 |
+
+## Driving feel
+
+GAS moves the car and BRAKE stops it: a full stop takes under a second from
+70 km/h, and the car parks itself when you let go. Hold BRAKE for a moment on a
+stopped car to go into reverse.
+
+Cash starts at $2,000. Seven cars: Starter Sedan (free, AWD, planted), Drift
+Coupe ($4,000, RWD), Muscle GT ($6,000), Rally Hatch ($8,500), Street Tuner
+($12,000), Hyper Runner ($20,000) and Drift Legend ($30,000).
 Upgrades: Engine Boost (top speed + accel) and Drift Tires (turn-in and grip),
 3 levels each. 3 paint colours. Cash, owned cars, upgrade levels and paint save
 to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District 3D`).
@@ -68,11 +95,14 @@ to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District
 | File | Job |
 |---|---|
 | `scenes/Main.tscn` | Empty root with `scripts/Game.gd`. Nothing else is a scene. |
-| `scripts/Game.gd` | Builds world, car, camera and HUD. Wires challenges to the HUD. |
+| `scripts/Game.gd` | Builds world, car, camera, HUD, coins and quests. Wires them all together. |
 | `scripts/Car.gd` | Arcade car: forces, grip/slide, steering, wheelspin, smoke, camera-relevant speed. |
 | `scripts/Controls.gd` | Autoload. Merges touch pads + keyboard into one input state. |
 | `scripts/GameState.gd` | Autoload. Cars, cash, upgrades, paint, save/load. Tuning numbers live here. |
-| `scripts/World.gd` | Arena geometry and trigger placement. |
+| `scripts/World.gd` | Lot, road loop, city buildings, stunt arena, coins and triggers. |
+| `scripts/Coin.gd` | One coin pickup: cash, spin, respawn. |
+| `scripts/CoinField.gd` | Places every coin and pays for them. |
+| `scripts/Quests.gd` | Coin and drift quest list, rewards and progress. |
 | `scripts/SpeedTrap.gd` | Two gates, top speed, cash tiers. |
 | `scripts/DriftZone.gd` | Slip-based points, cash on exit. |
 | `scripts/GaragePad.gd` | Trigger pad that opens the garage. |

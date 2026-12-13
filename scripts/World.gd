@@ -14,6 +14,10 @@ const CORNER_R := 14.0    # corner radius
 const ROAD_W := 13.0      # road width
 const ARENA_HALF := 110.0 # outer wall distance
 
+# Open stunt arena on the right side of the lot, outside the road loop.
+const STUNT_CENTER := Vector3(78.0, 0.0, 0.0)
+const STUNT_HALF := Vector3(23.0, 0.0, 34.0)
+
 var drift_zone: Node3D
 var speed_trap: Node3D
 var garage_pad: Node3D
@@ -28,6 +32,8 @@ func _ready() -> void:
 	_build_ground()
 	_build_road()
 	_build_walls()
+	_build_city()
+	_build_stunt_arena()
 	_build_speed_trap()
 	_build_drift_zone()
 	_build_garage_pad()
@@ -196,6 +202,120 @@ func _build_walls() -> void:
 	_solid_box(Vector3(0.0, 1.5, ARENA_HALF), wall_size, colour)
 	_solid_box(Vector3(-ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour)
 	_solid_box(Vector3(ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour)
+
+
+# ------------------------------------------------------------------- city --
+
+## Simple city blocks around the lot: boxes with colliders, no textures.
+## The right side stays open for the stunt arena.
+func _build_city() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261213
+	var palette: Array[Color] = [
+		Color(0.30, 0.32, 0.38), Color(0.36, 0.35, 0.33),
+		Color(0.25, 0.29, 0.34), Color(0.40, 0.38, 0.40),
+	]
+
+	var slots: Array[Vector3] = []
+	# Left block, full length.
+	for x in [-98.0, -76.0, -56.0]:
+		for z in range(-96, 97, 22):
+			slots.append(Vector3(x, 0.0, float(z)))
+	# Right block, but leave the middle free for the stunt arena.
+	for x in [56.0, 78.0, 98.0]:
+		for z in range(-96, 97, 22):
+			if absf(float(z)) < 42.0:
+				continue
+			slots.append(Vector3(x, 0.0, float(z)))
+	# Top and bottom rows.
+	for z in [62.0, 84.0, 104.0]:
+		for x in range(-38, 39, 19):
+			slots.append(Vector3(float(x), 0.0, z))
+			slots.append(Vector3(float(x), 0.0, -z))
+
+	for slot in slots:
+		var width := rng.randf_range(12.0, 18.0)
+		var depth := rng.randf_range(12.0, 18.0)
+		var height := rng.randf_range(7.0, 30.0)
+		var colour: Color = palette[rng.randi_range(0, palette.size() - 1)]
+		colour = colour.lightened(rng.randf_range(0.0, 0.08))
+
+		var body := _solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour)
+		body.name = "Building%02d" % int(slot.x + slot.z)
+		# Small roof block, so the skyline is not a row of flat tops.
+		_visual_box(
+			slot + Vector3(0.0, height + 1.2, 0.0),
+			Vector3(width * 0.45, 2.4, depth * 0.45),
+			colour.lightened(0.15)
+		)
+
+
+## Open area for jumps and slides. Marked, but not walled, so it is easy to enter.
+func _build_stunt_arena() -> void:
+	var pad := _visual_box(
+		STUNT_CENTER + Vector3(0.0, 0.03, 0.0),
+		Vector3(STUNT_HALF.x * 2.0, 0.06, STUNT_HALF.z * 2.0),
+		Color(0.16, 0.17, 0.20)
+	)
+	pad.name = "StuntFloor"
+
+	# Edge markers every few metres: easy to see, no colliders.
+	var marker := Color(1.0, 0.55, 0.15)
+	for z in range(-34, 35, 8):
+		_visual_box(STUNT_CENTER + Vector3(-STUNT_HALF.x, 0.6, float(z)), Vector3(0.5, 1.2, 0.5), marker, true)
+		_visual_box(STUNT_CENTER + Vector3(STUNT_HALF.x, 0.6, float(z)), Vector3(0.5, 1.2, 0.5), marker, true)
+
+	# Ramps, laid along the Z axis so the player can hit them from the road.
+	_ramp(STUNT_CENTER + Vector3(-10.0, 0.0, -14.0), Vector3(9.0, 2.6, 14.0), -11.0)
+	_ramp(STUNT_CENTER + Vector3(9.0, 0.0, 10.0), Vector3(9.0, 2.2, 12.0), 10.0)
+	_ramp(STUNT_CENTER + Vector3(0.0, 0.0, 24.0), Vector3(14.0, 3.2, 16.0), -9.0)
+
+	# A few crates to dodge and knock about.
+	for i in 3:
+		var base := STUNT_CENTER + Vector3(12.0, 0.0, -22.0 + i * 2.2)
+		_solid_box(base + Vector3(0.0, 0.9, 0.0), Vector3(1.8, 1.8, 1.8), Color(0.45, 0.30, 0.16))
+		_solid_box(base + Vector3(0.0, 2.7, 0.0), Vector3(1.5, 1.5, 1.5), Color(0.52, 0.36, 0.20))
+
+	var label := Label3D.new()
+	label.text = "STUNT ARENA"
+	label.font_size = 96
+	label.pixel_size = 0.02
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Color(1.0, 0.65, 0.3)
+	label.position = STUNT_CENTER + Vector3(0.0, 6.0, -8.0)
+	add_child(label)
+
+
+## A tilted solid box that acts as a jump ramp.
+func _ramp(pos: Vector3, size: Vector3, degrees: float) -> void:
+	var body := _solid_box(pos + Vector3(0.0, size.y * 0.5 - 0.4, 0.0), size, Color(0.30, 0.33, 0.40))
+	body.rotation.x = deg_to_rad(degrees)
+
+
+## Every place a coin can appear: around the road, in the arena and in the city.
+func coin_spots() -> Array[Vector3]:
+	var spots: Array[Vector3] = []
+
+	# Coins on the racing line, so a lap always has something to pick up.
+	var line := _loop_centerline()
+	var i := 1
+	while i < line.size() - 1:
+		var point: Vector2 = line[i]
+		spots.append(Vector3(point.x, 0.2, point.y))
+		i += 4
+
+	# Arena grid.
+	for x in [-14.0, 0.0, 14.0]:
+		for z in [-24.0, 0.0, 20.0]:
+			spots.append(STUNT_CENTER + Vector3(x, 0.2, z))
+
+	# City streets: two lines down the left block and the bottom row.
+	for z in range(-80, 81, 24):
+		spots.append(Vector3(-66.0, 0.2, float(z)))
+	for x in range(-30, 31, 20):
+		spots.append(Vector3(float(x), 0.2, 52.0))
+
+	return spots
 
 
 # -------------------------------------------------------------- challenges --

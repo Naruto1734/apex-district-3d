@@ -6,6 +6,8 @@ var world: Node3D
 var car: Node3D
 var camera_rig: Node3D
 var hud: CanvasLayer
+var coin_field: Node3D
+var quests: Node
 
 
 func _ready() -> void:
@@ -17,6 +19,8 @@ func _ready() -> void:
 	_spawn_car()
 	_build_camera()
 	_build_hud()
+	_build_coins()
+	_build_quests()
 	_wire_challenges()
 
 
@@ -74,13 +78,38 @@ func _build_hud() -> void:
 	add_child(hud)
 
 
+func _build_coins() -> void:
+	coin_field = preload("res://scripts/CoinField.gd").new()
+	coin_field.spots = world.coin_spots()
+	coin_field.car = car
+	world.add_child(coin_field)
+
+
+func _build_quests() -> void:
+	quests = preload("res://scripts/Quests.gd").new()
+	add_child(quests)
+
+
 func _wire_challenges() -> void:
 	world.speed_trap.awarded.connect(_on_speed_trap_awarded)
 	world.drift_zone.awarded.connect(_on_drift_awarded)
 	world.garage_pad.activated.connect(hud.open_garage)
+	coin_field.coin_collected.connect(_on_coin_collected)
+	quests.changed.connect(hud.set_quest_text)
+	quests.completed.connect(_on_quest_completed)
+	quests.start()
+
+
+func _on_coin_collected(_value: int) -> void:
+	quests.on_coin()
+
+
+func _on_quest_completed(title: String, reward: int) -> void:
+	hud.show_toast("QUEST DONE   %s   +$%s" % [title, _money(reward)], 3.0)
 
 
 func _on_speed_trap_awarded(amount: int, top_kmh: float) -> void:
+	quests.on_speed(top_kmh)
 	if amount > 0:
 		hud.show_toast("SPEED TRAP  %d km/h   +$%s" % [int(top_kmh), _money(amount)])
 	else:
@@ -88,6 +117,7 @@ func _on_speed_trap_awarded(amount: int, top_kmh: float) -> void:
 
 
 func _on_drift_awarded(amount: int, points: float) -> void:
+	quests.on_drift(points)
 	if amount > 0:
 		hud.show_toast("DRIFT CASH   +$%s" % _money(amount))
 	else:
@@ -104,7 +134,7 @@ func get_status_text() -> String:
 	if trap != "":
 		parts.append(trap)
 	if parts.is_empty():
-		return "WASD + SPACE  |  G = garage  |  R = reset"
+		return "GAS to go  |  BRAKE to stop  |  G = garage  |  R = reset"
 	return "   |   ".join(parts)
 
 

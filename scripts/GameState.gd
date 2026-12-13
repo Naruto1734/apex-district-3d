@@ -21,7 +21,8 @@ var paint_colors: Array = [
 ]
 
 
-# The two test vehicles. Values are arcade numbers, not real physics.
+# Seven vehicles. Values are arcade numbers, not real physics.
+# Index 0 is the free starter car; the others are bought in the garage.
 var cars: Array = [
 	{
 		"name": "Starter Sedan",
@@ -48,6 +49,71 @@ var cars: Array = [
 		"drift_grip": 1.6,
 		"body_size": Vector3(1.95, 0.80, 4.00),
 		"color": Color(0.96, 0.44, 0.12),
+	},
+	{
+		"name": "Muscle GT",
+		"price": 6000,
+		"drivetrain": "RWD",
+		"accel": 19.0,
+		"top_speed": 41.0,
+		"reverse_speed": 10.0,
+		"turn_rate": 2.35,
+		"grip": 12.5,
+		"drift_grip": 1.9,
+		"body_size": Vector3(2.00, 0.85, 4.40),
+		"color": Color(0.18, 0.26, 0.55),
+	},
+	{
+		"name": "Rally Hatch",
+		"price": 8500,
+		"drivetrain": "AWD",
+		"accel": 18.5,
+		"top_speed": 39.0,
+		"reverse_speed": 11.0,
+		"turn_rate": 2.70,
+		"grip": 14.5,
+		"drift_grip": 2.4,
+		"body_size": Vector3(1.85, 0.90, 3.90),
+		"color": Color(0.90, 0.93, 0.90),
+	},
+	{
+		"name": "Street Tuner",
+		"price": 12000,
+		"drivetrain": "RWD",
+		"accel": 21.0,
+		"top_speed": 44.0,
+		"reverse_speed": 11.0,
+		"turn_rate": 2.65,
+		"grip": 10.5,
+		"drift_grip": 1.4,
+		"body_size": Vector3(1.95, 0.78, 4.10),
+		"color": Color(0.55, 0.25, 0.75),
+	},
+	{
+		"name": "Hyper Runner",
+		"price": 20000,
+		"drivetrain": "AWD",
+		"accel": 24.0,
+		"top_speed": 52.0,
+		"reverse_speed": 12.0,
+		"turn_rate": 2.55,
+		"grip": 15.0,
+		"drift_grip": 2.2,
+		"body_size": Vector3(2.05, 0.72, 4.50),
+		"color": Color(0.15, 0.75, 0.78),
+	},
+	{
+		"name": "Drift Legend",
+		"price": 30000,
+		"drivetrain": "RWD",
+		"accel": 23.0,
+		"top_speed": 47.0,
+		"reverse_speed": 12.0,
+		"turn_rate": 2.85,
+		"grip": 9.5,
+		"drift_grip": 1.2,
+		"body_size": Vector3(2.00, 0.75, 4.30),
+		"color": Color(1.00, 0.72, 0.15),
 	},
 ]
 

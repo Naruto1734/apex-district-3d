@@ -20,6 +20,8 @@ var is_drifting := false
 var wheelspin := 0.0     # 0..1, rear wheel slip feedback
 
 const WHEEL_RADIUS := 0.40
+const REVERSE_HOLD_SECONDS := 0.45  # brake must be held this long before reverse
+const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 
 var _wheels: Array = []        # wheel spin nodes (all four)
 var _front_hubs: Array = []    # steering nodes (front only)
@@ -30,6 +32,7 @@ var _paint: StandardMaterial3D
 var _grounded := false
 var _spin := 0.0
 var _steer_angle := 0.0
+var _reverse_hold := 0.0
 var _spawn := Transform3D()
 
 
@@ -230,13 +233,28 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		# --- Longitudinal force: throttle, brake, reverse ---
 		var top_speed: float = stats.top_speed
 		var drive := 0.0
+		var holding_still := false
 		if throttle > 0.0:
 			drive += stats.accel * throttle
+			_reverse_hold = 0.0
 		if brake > 0.0:
-			if forward_speed > 0.5:
-				drive -= stats.accel * 1.4 * brake      # braking
+			if forward_speed > 0.6:
+				# Brake hard until the car has almost stopped.
+				drive -= stats.accel * 2.2 * brake
+				_reverse_hold = 0.0
 			else:
-				drive -= stats.accel * 0.8 * brake      # reverse
+				# Hold the car still for a moment before it reverses, so tapping
+				# BRAKE stops the car instead of rolling it backwards.
+				_reverse_hold += delta
+				if _reverse_hold < REVERSE_HOLD_SECONDS:
+					holding_still = true
+				else:
+					drive -= stats.accel * 0.8 * brake      # reverse
+		else:
+			_reverse_hold = 0.0
+		# A held brake keeps the stopped car stopped.
+		if holding_still:
+			state.linear_velocity -= forward * forward_speed * clampf(16.0 * delta, 0.0, 1.0)
 		# Simple speed limiter instead of drag.
 		if drive > 0.0 and forward_speed > top_speed:
 			drive = 0.0
@@ -257,8 +275,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.linear_velocity -= right * lateral_speed * clampf(grip * delta, 0.0, 1.0)
 
 		# --- Steering: blend Y angular velocity toward the wanted yaw rate ---
+		# A positive Y rotation turns the car to its left, so negate the input.
 		var authority := clampf(absf(forward_speed) / 5.0, 0.0, 1.0)
-		var yaw: float = steer_in * stats.turn_rate * authority
+		var yaw: float = -steer_in * stats.turn_rate * authority
 		if forward_speed < 0.0:
 			yaw = -yaw  # reverse steering feels natural
 		if handbrake:
@@ -269,9 +288,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		angular.y = lerpf(angular.y, yaw, clampf(7.0 * delta, 0.0, 1.0))
 		state.angular_velocity = angular
 
-		# --- Rolling drag when coasting, so the car does not roll forever ---
+		# --- Rolling drag when coasting: the car comes to a full stop ---
 		if throttle <= 0.0 and brake <= 0.0:
-			state.linear_velocity -= forward * forward_speed * clampf(0.7 * delta, 0.0, 1.0)
+			state.linear_velocity -= forward * forward_speed * clampf(2.4 * delta, 0.0, 1.0)
+			if absf(forward_speed) < STOP_SPEED:
+				state.linear_velocity -= forward * forward_speed
+		if handbrake:
+			# The handbrake also scrubs speed, so it can stop the car completely.
+			state.linear_velocity -= forward * forward_speed * clampf(1.0 * delta, 0.0, 1.0)
 
 		# --- Downforce keeps the car planted at speed ---
 		state.apply_central_force(Vector3.DOWN * mass * 30.0 * clampf(absf(forward_speed) / 25.0, 0.0, 1.0))
@@ -307,8 +331,8 @@ func _physics_process(delta: float) -> void:
 	for wheel in _wheels:
 		wheel.rotation.x = -_spin
 
-	# Front wheels steer visually.
-	_steer_angle = lerpf(_steer_angle, Controls.steer * 0.5, clampf(10.0 * delta, 0.0, 1.0))
+	# Front wheels steer visually (negated, same reason as the yaw above).
+	_steer_angle = lerpf(_steer_angle, -Controls.steer * 0.5, clampf(10.0 * delta, 0.0, 1.0))
 	for hub in _front_hubs:
 		hub.rotation.y = _steer_angle
 
@@ -328,3 +352,4 @@ func respawn() -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_spin = 0.0
+	_reverse_hold = 0.0

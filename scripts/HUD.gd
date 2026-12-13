@@ -7,6 +7,7 @@ var game: Node3D = null
 var _speed_label: Label
 var _cash_label: Label
 var _status_label: Label
+var _quest_label: Label
 var _toast_label: Label
 var _panel: PanelContainer
 var _panel_cash: Label
@@ -60,6 +61,11 @@ func _build_hud() -> void:
 	_status_label.offset_bottom = 56.0
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_status_label)
+
+	# Coin quest line, under the cash counter.
+	_quest_label = _make_label("", 22, Color(1.0, 0.82, 0.35))
+	_quest_label.position = Vector2(26, 112)
+	add_child(_quest_label)
 
 	_toast_label = _make_label("", 26, Color(0.7, 1.0, 0.75))
 	_toast_label.anchor_left = 0.5
@@ -124,12 +130,23 @@ func _build_garage_panel() -> void:
 	column.add_child(_panel_cash)
 
 	column.add_child(_make_label("VEHICLES", 18, Color(0.7, 0.7, 0.75)))
+	# The list is scrollable, so seven cars still fit on a phone screen.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 150)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+
+	var car_list := VBoxContainer.new()
+	car_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	car_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(car_list)
+
 	for i in GameState.cars.size():
 		var car_button := Button.new()
 		car_button.custom_minimum_size = Vector2(0, 52)
 		car_button.add_theme_font_size_override("font_size", 20)
 		car_button.pressed.connect(_on_car_pressed.bind(i))
-		column.add_child(car_button)
+		car_list.add_child(car_button)
 		_car_buttons.append(car_button)
 
 	column.add_child(_make_label("UPGRADES", 18, Color(0.7, 0.7, 0.75)))
@@ -241,6 +258,12 @@ func close_garage() -> void:
 	_message.text = ""
 	if game != null and game.car != null:
 		game.car.controls_enabled = true
+
+
+## Called by the quest script each time the goal or the progress changes.
+func set_quest_text(text: String) -> void:
+	if _quest_label != null:
+		_quest_label.text = text
 
 
 func show_toast(text: String, seconds: float = 2.5) -> void:
