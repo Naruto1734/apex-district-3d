@@ -1,0 +1,195 @@
+extends Node
+## Global game data (autoload "GameState").
+##
+## Owns: cash, the two test cars, owned cars, the current car, upgrade levels
+## and paint. Everything here is saved to user://apex_save.json.
+##
+## Tuning lives in the dictionaries below so this prototype is easy to expand.
+
+signal cash_changed(value: int)
+signal garage_changed
+
+const SAVE_PATH := "user://apex_save.json"
+const START_CASH := 2000
+const MAX_LEVEL := 3
+const UPGRADE_COSTS := [800, 1600, 2600]  # cost for level 1, 2, 3
+
+var paint_colors: Array = [
+	Color(0.86, 0.18, 0.16),  # red
+	Color(0.16, 0.42, 0.92),  # blue
+	Color(0.97, 0.82, 0.18),  # yellow
+]
+
+
+# The two test vehicles. Values are arcade numbers, not real physics.
+var cars: Array = [
+	{
+		"name": "Starter Sedan",
+		"price": 1500,
+		"drivetrain": "AWD",   # AWD = planted; RWD = slides under power
+		"accel": 13.0,          # forward acceleration in m/s^2
+		"top_speed": 32.0,      # m/s (~115 km/h)
+		"reverse_speed": 9.0,
+		"turn_rate": 2.10,      # rad/s
+		"grip": 13.0,           # lateral grip (higher = less slide)
+		"drift_grip": 2.6,      # lateral grip while the handbrake is held
+		"body_size": Vector3(1.90, 0.95, 4.30),
+		"color": Color(0.72, 0.76, 0.82),
+	},
+	{
+		"name": "Drift Coupe",
+		"price": 4000,
+		"drivetrain": "RWD",
+		"accel": 17.0,
+		"top_speed": 38.0,      # m/s (~137 km/h)
+		"reverse_speed": 10.0,
+		"turn_rate": 2.50,
+		"grip": 11.0,
+		"drift_grip": 1.6,
+		"body_size": Vector3(1.95, 0.80, 4.00),
+		"color": Color(0.96, 0.44, 0.12),
+	},
+]
+
+# --- Saved state ---
+var cash: int = START_CASH
+var owned: Array = [0]       # indexes into `cars`
+var current_car: int = 0
+var engine_level: int = 0
+var tire_level: int = 0
+var paint: int = 0
+
+
+func _ready() -> void:
+	_load()
+
+
+# ---------------------------------------------------------------- stats ----
+
+## Full driving stats for the current car, with upgrades applied.
+func get_stats() -> Dictionary:
+	var stats: Dictionary = cars[current_car].duplicate(true)
+
+	# Engine Boost: top speed + accel.
+	stats.accel *= 1.0 + 0.12 * engine_level
+	stats.top_speed *= 1.0 + 0.10 * engine_level
+
+	# Drift Tires: quicker turn-in and less lateral grip (easier slides).
+	stats.turn_rate *= 1.0 + 0.08 * tire_level
+	stats.grip *= 1.0 - 0.05 * tire_level
+	stats.drift_grip *= maxf(0.45, 1.0 - 0.18 * tire_level)
+
+	stats.color = paint_colors[paint]
+	return stats
+
+
+# --------------------------------------------------------------- money ----
+
+func add_cash(amount: int) -> void:
+	cash += amount
+	cash_changed.emit(cash)
+	save()
+
+
+# ------------------------------------------------------------- purchase ----
+
+## Buy the car if needed, then make it the current car.
+## Returns a short message for the HUD.
+func select_car(index: int) -> String:
+	if index < 0 or index >= cars.size():
+		return "Unknown car."
+	var car_name: String = cars[index].name
+
+	if owned.has(index):
+		current_car = index
+		garage_changed.emit()
+		save()
+		return "Selected %s." % car_name
+
+	var price: int = cars[index].price
+	if cash < price:
+		return "Need $%d more for the %s." % [price - cash, car_name]
+
+	cash -= price
+	owned.append(index)
+	current_car = index
+	cash_changed.emit(cash)
+	garage_changed.emit()
+	save()
+	return "Bought the %s." % car_name
+
+
+## kind is "engine" or "tires". Returns a short message for the HUD.
+func buy_upgrade(kind: String) -> String:
+	var level: int = engine_level if kind == "engine" else tire_level
+	var label: String = "Engine Boost" if kind == "engine" else "Drift Tires"
+
+	if level >= MAX_LEVEL:
+		return "%s is already max level." % label
+
+	var cost: int = UPGRADE_COSTS[level]
+	if cash < cost:
+		return "Need $%d more for %s level %d." % [cost - cash, label, level + 1]
+
+	cash -= cost
+	if kind == "engine":
+		engine_level += 1
+	else:
+		tire_level += 1
+	cash_changed.emit(cash)
+	garage_changed.emit()
+	save()
+	return "%s is now level %d." % [label, level + 1]
+
+
+func set_paint(index: int) -> void:
+	paint = clampi(index, 0, paint_colors.size() - 1)
+	garage_changed.emit()
+	save()
+
+
+func upgrade_cost(level: int) -> int:
+	return UPGRADE_COSTS[clampi(level, 0, MAX_LEVEL - 1)]
+
+
+# ----------------------------------------------------------------- save ----
+
+func save() -> void:
+	var data := {
+		"cash": cash,
+		"owned": owned,
+		"current_car": current_car,
+		"engine_level": engine_level,
+		"tire_level": tire_level,
+		"paint": paint,
+	}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Could not write save file.")
+		return
+	file.store_string(JSON.stringify(data))
+	file.close()
+
+
+func _load() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+
+	cash = int(parsed.get("cash", START_CASH))
+	current_car = clampi(int(parsed.get("current_car", 0)), 0, cars.size() - 1)
+	engine_level = clampi(int(parsed.get("engine_level", 0)), 0, MAX_LEVEL)
+	tire_level = clampi(int(parsed.get("tire_level", 0)), 0, MAX_LEVEL)
+	paint = clampi(int(parsed.get("paint", 0)), 0, paint_colors.size() - 1)
+
+	owned = [0]
+	for value in parsed.get("owned", [0]):
+		var index := int(value)
+		if index >= 0 and index < cars.size() and not owned.has(index):
+			owned.append(index)

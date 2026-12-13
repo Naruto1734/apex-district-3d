@@ -1,0 +1,330 @@
+extends RigidBody3D
+## Arcade car controller for touch screens.
+##
+## There is no vehicle scene: the collision shape, body and wheels are built
+## from code so the project has no binary assets.
+##
+## Physics: a RigidBody3D with forces applied in _integrate_forces.
+##   - engine / brake force along the car's forward axis
+##   - lateral grip that simply removes sideways speed (less grip = drift)
+##   - steering done by blending the body's Y angular velocity
+## This gives a forgiving RWD/AWD-ish feel and strong handbrake drifts.
+
+var stats: Dictionary = {}
+var controls_enabled := true
+
+# Read by the HUD, the camera and the challenges.
+var speed_kmh := 0.0
+var slip_speed := 0.0    # sideways speed in m/s
+var is_drifting := false
+var wheelspin := 0.0     # 0..1, rear wheel slip feedback
+
+const WHEEL_RADIUS := 0.40
+
+var _wheels: Array = []        # wheel spin nodes (all four)
+var _front_hubs: Array = []    # steering nodes (front only)
+var _smoke: Array = []
+var _shape: CollisionShape3D
+var _body_mesh: MeshInstance3D
+var _paint: StandardMaterial3D
+var _grounded := false
+var _spin := 0.0
+var _steer_angle := 0.0
+var _spawn := Transform3D()
+
+
+func _ready() -> void:
+	mass = 1100.0
+	gravity_scale = 1.0
+	linear_damp = 0.05
+	angular_damp = 2.0
+	contact_monitor = true
+	max_contacts_reported = 4
+	continuous_cd = true
+	# Forces are applied every physics step, so the body must never sleep.
+	can_sleep = false
+	# Low centre of mass: less flipping, more stable drifts.
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0.0, -0.35, 0.0)
+
+	stats = GameState.get_stats()
+	_build_collision()
+	_build_body()
+	_build_wheels()
+	apply_state()
+
+	_spawn = global_transform
+	GameState.garage_changed.connect(apply_state)
+
+
+# --------------------------------------------------------------- building ---
+
+func _build_collision() -> void:
+	# Our own grip model replaces contact friction, so keep it near zero.
+	# Without this the chassis force fights the ground contact and cannot move.
+	var material := PhysicsMaterial.new()
+	material.friction = 0.02
+	material.rough = false
+	material.bounce = 0.0
+	physics_material_override = material
+
+	_shape = CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.9, 0.8, 4.2)
+	_shape.shape = box
+	add_child(_shape)
+
+
+func _build_body() -> void:
+	_paint = StandardMaterial3D.new()
+	_paint.albedo_color = Color(0.8, 0.8, 0.85)
+	_paint.metallic = 0.4
+	_paint.roughness = 0.35
+
+	# Chassis.
+	_body_mesh = MeshInstance3D.new()
+	var chassis := BoxMesh.new()
+	chassis.size = Vector3(1.9, 0.75, 4.2)
+	_body_mesh.mesh = chassis
+	_body_mesh.material_override = _paint
+	_body_mesh.position.y = 0.05
+	add_child(_body_mesh)
+
+	# Cabin (simple box, dark glass colour).
+	var cabin := MeshInstance3D.new()
+	var cabin_mesh := BoxMesh.new()
+	cabin_mesh.size = Vector3(1.55, 0.55, 1.9)
+	cabin.mesh = cabin_mesh
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.12, 0.14, 0.18)
+	glass.metallic = 0.6
+	glass.roughness = 0.15
+	cabin.material_override = glass
+	cabin.position = Vector3(0.0, 0.62, -0.15)
+	add_child(cabin)
+
+	# Two front headlights, only for orientation while driving.
+	for side in [-1.0, 1.0]:
+		var light := MeshInstance3D.new()
+		var light_mesh := BoxMesh.new()
+		light_mesh.size = Vector3(0.35, 0.14, 0.08)
+		light.mesh = light_mesh
+		var glow := StandardMaterial3D.new()
+		glow.albedo_color = Color(1.0, 0.95, 0.7)
+		glow.emission_enabled = true
+		glow.emission = Color(1.0, 0.95, 0.7)
+		glow.emission_energy_multiplier = 2.0
+		light.material_override = glow
+		light.position = Vector3(side * 0.62, 0.05, -2.08)
+		add_child(light)
+
+
+func _build_wheels() -> void:
+	var tyre := StandardMaterial3D.new()
+	tyre.albedo_color = Color(0.06, 0.06, 0.07)
+	tyre.roughness = 0.9
+
+	var positions := [
+		Vector3(-0.95, -0.35, -1.35),  # front left
+		Vector3(0.95, -0.35, -1.35),   # front right
+		Vector3(-0.95, -0.35, 1.38),   # rear left
+		Vector3(0.95, -0.35, 1.38),    # rear right
+	]
+
+	for i in positions.size():
+		var is_front: bool = i < 2
+
+		# Steering node (front wheels only).
+		var hub := Node3D.new()
+		hub.position = positions[i]
+		add_child(hub)
+		if is_front:
+			_front_hubs.append(hub)
+
+		# Spin node.
+		var spin_node := Node3D.new()
+		hub.add_child(spin_node)
+		_wheels.append(spin_node)
+
+		var wheel := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = WHEEL_RADIUS
+		cylinder.bottom_radius = WHEEL_RADIUS
+		cylinder.height = 0.28
+		cylinder.radial_segments = 12
+		wheel.mesh = cylinder
+		wheel.material_override = tyre
+		wheel.rotation.z = PI * 0.5  # lay the cylinder on its side
+		spin_node.add_child(wheel)
+
+		# Tyre smoke, rear wheels only.
+		if not is_front:
+			var smoke := CPUParticles3D.new()
+			smoke.emitting = false
+			smoke.amount = 10
+			smoke.lifetime = 0.6
+			smoke.local_coords = false
+			smoke.direction = Vector3.UP
+			smoke.spread = 35.0
+			smoke.initial_velocity_min = 0.5
+			smoke.initial_velocity_max = 1.6
+			smoke.gravity = Vector3(0.0, 0.4, 0.0)
+			smoke.scale_amount_min = 0.4
+			smoke.scale_amount_max = 1.1
+
+			var particle_mesh := QuadMesh.new()
+			particle_mesh.size = Vector2(0.7, 0.7)
+			var smoke_mat := StandardMaterial3D.new()
+			smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			smoke_mat.albedo_color = Color(0.85, 0.85, 0.85, 0.35)
+			smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			particle_mesh.material = smoke_mat
+			smoke.mesh = particle_mesh
+
+			smoke.position = Vector3(0.0, -WHEEL_RADIUS, 0.0)
+			hub.add_child(smoke)
+			_smoke.append(smoke)
+
+
+## Re-read cash upgrades and paint. Called when the garage changes something.
+func apply_state() -> void:
+	stats = GameState.get_stats()
+	if _shape != null and _shape.shape is BoxShape3D:
+		_shape.shape.size = Vector3(stats.body_size.x, 0.8, stats.body_size.z)
+	if _body_mesh != null:
+		_body_mesh.material_override.albedo_color = stats.color
+		var mesh := _body_mesh.mesh as BoxMesh
+		if mesh != null:
+			mesh.size = Vector3(stats.body_size.x, 0.75, stats.body_size.z)
+
+
+# ---------------------------------------------------------------- physics ---
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var delta: float = state.step
+	var basis := state.transform.basis
+
+	var forward := -basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+	var right := basis.x
+	right.y = 0.0
+	right = right.normalized()
+
+	var velocity := state.linear_velocity
+	var forward_speed := velocity.dot(forward)
+	var lateral_speed := velocity.dot(right)
+
+	_grounded = _probe_wheels(state)
+
+	var throttle: float = Controls.throttle if controls_enabled else 0.0
+	var brake: float = Controls.brake if controls_enabled else 0.0
+	var steer_in: float = Controls.steer if controls_enabled else 0.0
+	var handbrake: bool = Controls.handbrake and controls_enabled
+
+	slip_speed = absf(lateral_speed)
+	is_drifting = _grounded and slip_speed > 2.5 and absf(forward_speed) > 5.0
+
+	if _grounded:
+		# --- Longitudinal force: throttle, brake, reverse ---
+		var top_speed: float = stats.top_speed
+		var drive := 0.0
+		if throttle > 0.0:
+			drive += stats.accel * throttle
+		if brake > 0.0:
+			if forward_speed > 0.5:
+				drive -= stats.accel * 1.4 * brake      # braking
+			else:
+				drive -= stats.accel * 0.8 * brake      # reverse
+		# Simple speed limiter instead of drag.
+		if drive > 0.0 and forward_speed > top_speed:
+			drive = 0.0
+		if drive < 0.0 and forward_speed < -stats.reverse_speed:
+			drive = 0.0
+		state.apply_central_force(forward * drive * mass)
+
+		# --- Lateral grip: remove sideways speed ---
+		var grip: float = stats.drift_grip if handbrake else stats.grip
+		# Drivetrain feel (approximation): a RWD car loses rear grip under power,
+		# so it steps out and rotates more than an AWD car.
+		var rear_drive: bool = String(stats.drivetrain) == "RWD" and throttle > 0.0
+		if rear_drive:
+			grip *= 0.72
+		# A hard slide loses some grip, so drifts build up instead of snapping back.
+		if slip_speed > 4.0:
+			grip *= clampf(4.0 / slip_speed, 0.35, 1.0)
+		state.linear_velocity -= right * lateral_speed * clampf(grip * delta, 0.0, 1.0)
+
+		# --- Steering: blend Y angular velocity toward the wanted yaw rate ---
+		var authority := clampf(absf(forward_speed) / 5.0, 0.0, 1.0)
+		var yaw: float = steer_in * stats.turn_rate * authority
+		if forward_speed < 0.0:
+			yaw = -yaw  # reverse steering feels natural
+		if handbrake:
+			yaw *= 1.5
+		elif rear_drive:
+			yaw *= 1.12
+		var angular := state.angular_velocity
+		angular.y = lerpf(angular.y, yaw, clampf(7.0 * delta, 0.0, 1.0))
+		state.angular_velocity = angular
+
+		# --- Rolling drag when coasting, so the car does not roll forever ---
+		if throttle <= 0.0 and brake <= 0.0:
+			state.linear_velocity -= forward * forward_speed * clampf(0.7 * delta, 0.0, 1.0)
+
+		# --- Downforce keeps the car planted at speed ---
+		state.apply_central_force(Vector3.DOWN * mass * 30.0 * clampf(absf(forward_speed) / 25.0, 0.0, 1.0))
+
+	# --- Wheelspin / slip feedback for the particles ---
+	var speed_ratio := clampf(absf(forward_speed) / (stats.top_speed * 0.8), 0.0, 1.0)
+	var spin_input: float = throttle * 0.7
+	if handbrake:
+		spin_input = 1.0
+	wheelspin = clampf(spin_input * (1.0 - speed_ratio) + slip_speed * 0.06, 0.0, 1.0)
+
+
+## Cast a short ray under each wheel. True if at least one wheel touches ground.
+func _probe_wheels(state: PhysicsDirectBodyState3D) -> bool:
+	var space := state.get_space_state()
+	var grounded := false
+	for wheel in _wheels:
+		var from: Vector3 = wheel.global_position
+		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 0.95, 1, [get_rid()])
+		if not space.intersect_ray(query).is_empty():
+			grounded = true
+	return grounded
+
+
+# --------------------------------------------------------------- per frame --
+
+func _physics_process(delta: float) -> void:
+	speed_kmh = linear_velocity.length() * 3.6
+
+	# Wheel visuals: roll with speed, extra spin when slipping.
+	var rolling := linear_velocity.dot(-global_transform.basis.z)
+	_spin += (rolling / WHEEL_RADIUS + wheelspin * 18.0) * delta
+	for wheel in _wheels:
+		wheel.rotation.x = -_spin
+
+	# Front wheels steer visually.
+	_steer_angle = lerpf(_steer_angle, Controls.steer * 0.5, clampf(10.0 * delta, 0.0, 1.0))
+	for hub in _front_hubs:
+		hub.rotation.y = _steer_angle
+
+	var smoking: bool = wheelspin > 0.35 or slip_speed > 4.0
+	for smoke in _smoke:
+		smoke.emitting = smoking and _grounded
+
+	# Manual reset (R) and a safety net if the car leaves the arena.
+	if Input.is_physical_key_pressed(KEY_R):
+		respawn()
+	if global_position.y < -12.0:
+		respawn()
+
+
+func respawn() -> void:
+	global_transform = _spawn
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_spin = 0.0
