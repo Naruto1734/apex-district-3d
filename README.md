@@ -17,6 +17,9 @@ APK on every push and uploads it as an artifact. Run it by hand from the
 
 ## Install the IPA on an iPhone
 
+The IPA needs **iOS 15.0 or newer** (iPhone 6s and later). It is built as a release
+build with the Compatibility renderer, because Godot's Metal renderer needs iOS 16.
+
 Download `builds/apex-district-3d.ipa` from this repo. This file is **unsigned**,
 so an iPhone will not install it when you tap it. Sign it with your own Apple ID
 first, for example with Sideloadly, AltStore or Xcode (free Apple ID is enough):
