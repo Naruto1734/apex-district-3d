@@ -1,0 +1,76 @@
+name: Build iOS IPA
+
+# Builds an UNSIGNED iPhone .ipa with Godot 4.8 + Xcode, then uploads it.
+# An unsigned IPA cannot be installed by tapping it. It must be signed first,
+# e.g. with Sideloadly or AltStore and a free Apple ID.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "builds/**"
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Download Godot 4.8 and export templates
+        run: |
+          set -e
+          mkdir -p "$HOME/godot" "$HOME/Library/Application Support/Godot/export_templates"
+          curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.universal.zip"
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          curl -sSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates "$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
+          ls "$HOME/Library/Application Support/Godot/export_templates/4.8.stable" | head
+          echo "GODOT=$HOME/godot/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: "\"$GODOT\" --headless --path . --import"
+
+      - name: Export Xcode project
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/ios"
+          "$GODOT" --headless --path . --export-debug "iOS" "$RUNNER_TEMP/ios"
+          echo "--- export output:"
+          find "$RUNNER_TEMP/ios" -maxdepth 1
+
+      - name: Build unsigned .app and pack the IPA
+        run: |
+          set -e
+          PROJ="$(find "$RUNNER_TEMP/ios" -maxdepth 3 -name '*.xcodeproj' | head -1)"
+          if [ -z "$PROJ" ]; then echo "No .xcodeproj found"; find "$RUNNER_TEMP/ios"; exit 1; fi
+          echo "project: $PROJ"
+          xcodebuild -project "$PROJ" -list
+          SCHEME="$(xcodebuild -project "$PROJ" -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin)["project"]; print((d.get("schemes") or d["targets"])[0])')"
+          echo "scheme: $SCHEME"
+          xcodebuild archive \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/ios/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
+          mkdir -p "$RUNNER_TEMP/ios/Payload"
+          cp -R "$RUNNER_TEMP/ios/App.xcarchive/Products/Applications/"*.app "$RUNNER_TEMP/ios/Payload/"
+          cd "$RUNNER_TEMP/ios"
+          zip -qry apex-district-3d.ipa Payload
+          ls -l "$RUNNER_TEMP/ios/apex-district-3d.ipa"
+          unzip -l "$RUNNER_TEMP/ios/apex-district-3d.ipa" | head -20
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-district-3d-ipa
+          path: ${{ runner.temp }}/ios/apex-district-3d.ipa
+          if-no-files-found: error
