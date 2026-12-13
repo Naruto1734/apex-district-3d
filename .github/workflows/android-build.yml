@@ -1,0 +1,65 @@
+name: Build Android APK
+
+# Builds a debug APK with Godot 4.8 and uploads it as a downloadable artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "builds/**"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+
+      - name: Download Godot 4.8 and export templates
+        run: |
+          set -e
+          mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates"
+          curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          chmod +x "$HOME/godot/Godot_v4.8-stable_linux.x86_64"
+          curl -sSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates "$HOME/.local/share/godot/export_templates/4.8.stable"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Create debug keystore and point the preset at it
+        run: |
+          set -e
+          mkdir -p "$HOME/.android"
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore "$HOME/.android/debug.keystore" -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          sed -i "s|keystore/debug=\"\"|keystore/debug=\"$HOME/.android/debug.keystore\"|" export_presets.cfg
+          grep -n 'keystore/debug=' export_presets.cfg
+
+      - name: Import project
+        run: Godot_v4.8-stable_linux.x86_64 --headless --path . --import
+
+      - name: Export debug APK
+        run: |
+          set -e
+          mkdir -p builds
+          Godot_v4.8-stable_linux.x86_64 --headless --path . --export-debug "Android" builds/apex-district-3d.apk
+          ls -l builds
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-district-3d-apk
+          path: builds/apex-district-3d.apk
+          if-no-files-found: error
