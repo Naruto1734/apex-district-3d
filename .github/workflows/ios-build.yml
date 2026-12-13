@@ -42,7 +42,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ios"
           # Godot writes <path>.xcodeproj next to the export path, so name it App.ipa
           # to get $RUNNER_TEMP/ios/App.xcodeproj with the scheme "App".
-          "$GODOT" --headless --path . --export-debug "iOS" "$RUNNER_TEMP/ios/App.ipa"
+          # Release build: debug iOS builds are slower and larger on older phones.
+          "$GODOT" --headless --path . --export-release "iOS" "$RUNNER_TEMP/ios/App.ipa"
           echo "--- export output:"
           ls -la "$RUNNER_TEMP/ios"
 
@@ -58,7 +59,7 @@ jobs:
           xcodebuild archive \
             -project "$PROJ" \
             -scheme "$SCHEME" \
-            -configuration Debug \
+            -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/ios/App.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
