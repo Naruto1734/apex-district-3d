@@ -15,11 +15,26 @@ APK on every push and uploads it as an artifact. Run it by hand from the
 **Actions** tab when you want a fresh APK: it is then downloaded and copied to
 `builds/`.
 
+## Install the IPA on an iPhone
+
+Download `builds/apex-district-3d.ipa` from this repo. This file is **unsigned**,
+so an iPhone will not install it when you tap it. Sign it with your own Apple ID
+first, for example with Sideloadly, AltStore or Xcode (free Apple ID is enough):
+open the tool, add your Apple ID, drop the IPA in, pick your device, start.
+A free Apple ID build stops working after 7 days; repeat the signing to play again.
+
+Workflow `.github/workflows/ios-build.yml` builds the IPA on a macOS runner and
+uploads it as an artifact. It needs no Apple account because it turns signing off.
+To install it on your own phone you still sign it yourself, as above. A build that
+installs without signing needs a paid Apple Developer account ($99 / year).
+
 ## Run it in the editor
 
 1. Install Godot 4.3 or newer (standard build, no C# needed).
 2. Open this folder as a project (`project.godot`), press **F5**.
 3. For phone testing from the editor: **Project → Export → Android**.
+   The iOS preset needs a Mac with Xcode, plus your Apple Team ID in
+   **Project → Export → iOS → App Store Team ID**.
 
 ## Controls
 
