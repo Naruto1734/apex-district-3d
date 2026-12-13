@@ -3,12 +3,23 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-## Run it
+## Install the APK on a phone
+
+Download `builds/apex-district-3d.apk` from this repo and open it on an Android
+phone (arm64). Allow installs from your browser or file manager if Android asks.
+This is a **debug** build signed with the standard debug key, so it is for
+testing only. Package name: `com.apexdistrict.prototype`.
+
+A GitHub Actions workflow (`.github/workflows/android-build.yml`) rebuilds the
+APK on every push and uploads it as an artifact. Run it by hand from the
+**Actions** tab when you want a fresh APK: it is then downloaded and copied to
+`builds/`.
+
+## Run it in the editor
 
 1. Install Godot 4.3 or newer (standard build, no C# needed).
 2. Open this folder as a project (`project.godot`), press **F5**.
-3. For phone testing: **Project → Export → Android**. Set a package name and
-   use "Compatibility" rendering (already the default here). Run in landscape.
+3. For phone testing from the editor: **Project → Export → Android**.
 
 ## Controls
 
