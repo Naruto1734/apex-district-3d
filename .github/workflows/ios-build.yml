@@ -40,14 +40,16 @@ jobs:
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/ios"
-          "$GODOT" --headless --path . --export-debug "iOS" "$RUNNER_TEMP/ios"
+          # Godot writes <path>.xcodeproj next to the export path, so name it App.ipa
+          # to get $RUNNER_TEMP/ios/App.xcodeproj with the scheme "App".
+          "$GODOT" --headless --path . --export-debug "iOS" "$RUNNER_TEMP/ios/App.ipa"
           echo "--- export output:"
-          find "$RUNNER_TEMP/ios" -maxdepth 1
+          ls -la "$RUNNER_TEMP/ios"
 
       - name: Build unsigned .app and pack the IPA
         run: |
           set -e
-          PROJ="$(find "$RUNNER_TEMP/ios" -maxdepth 3 -name '*.xcodeproj' | head -1)"
+          PROJ="$(find "$RUNNER_TEMP/ios" -maxdepth 2 -name '*.xcodeproj' | head -1)"
           if [ -z "$PROJ" ]; then echo "No .xcodeproj found"; find "$RUNNER_TEMP/ios"; exit 1; fi
           echo "project: $PROJ"
           xcodebuild -project "$PROJ" -list
