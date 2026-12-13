@@ -35,7 +35,6 @@ common/physics_ticks_per_second=60
 
 [rendering]
 
-# Android export requires ETC2/ASTC texture import to be enabled.
 textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
