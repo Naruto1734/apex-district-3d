@@ -7,8 +7,8 @@ drive → hit a speed trap → drift for cash → drive to the garage → buy/up
 
 Download `builds/apex-district-3d.apk` from this repo and open it on an Android
 phone (arm64). Allow installs from your browser or file manager if Android asks.
-This is a **debug** build signed with the standard debug key, so it is for
-testing only. Package name: `com.apexdistrict.prototype`.
+This is a **release** build signed with the standard Android debug key, so it is
+for testing only. Package name: `com.apexdistrict.prototype`.
 
 A GitHub Actions workflow (`.github/workflows/android-build.yml`) rebuilds the
 APK on every push and uploads it as an artifact. Run it by hand from the
