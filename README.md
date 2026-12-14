@@ -152,10 +152,17 @@ and wheels use these textures with UVs that repeat a small image. To expand: add
 cars to `GameState.cars`, add zones to `World.gd` and copy the two challenge
 scripts.
 
-## Alpha 1.3 code entry fix
+## Alpha 1.3 fixes
 
-Alpha 1.3 keeps every system of Alpha 1.2 and makes the developer code easier
-to type on a phone:
+Alpha 1.3 keeps every system of Alpha 1.2 and fixes two things.
+
+**Ramps**: every stunt ramp is now a true wedge. The low edge sits 10 cm under
+the floor, so the slope meets the ground with no step or gap. The collider is a
+convex hull of the same wedge, so the wheels touch the painted surface. The
+slope angle is unchanged (9, 10 and 11 degrees), so the starter car climbs
+with throttle from the ground.
+
+**Developer code**: it is easier to type on a phone:
 
 - Spaces and dashes in the code are ignored.
 - Lower case letters are accepted.

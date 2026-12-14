@@ -440,23 +440,95 @@ func _build_stunt_arena() -> void:
 	add_child(label)
 
 
-## A tilted solid box that acts as a jump ramp.
+## A wedge ramp. The low edge is buried in the floor, so the slope meets the
+## ground with no step or gap. The collider is a convex hull of the same wedge,
+## so the physics surface is exactly the painted slope.
 func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
-	var body := _solid_box(pos + Vector3(0.0, size.y * 0.5 - 0.4, 0.0), size, colour)
-	body.rotation.x = deg_to_rad(degrees)
-	var mesh := body.get_child(1) as MeshInstance3D
-	if mesh != null:
-		# Matte paint keeps the ramp colour readable instead of sky-coloured.
-		mesh.material_override = _material(colour, false, 0.72, 0.0)
+	var width: float = size.x
+	var length: float = size.z
+	var angle := deg_to_rad(absf(degrees))
+	# A tangent rise gives the slope its real angle, the same feel as before.
+	var rise: float = length * tan(angle)
+	var sink := 0.10            # low edge sits this far under the floor
+	var base := 0.30            # how far the solid part reaches under the floor
+	var half_w := width * 0.5
+	var half_l := length * 0.5
+	# Negative degrees lift the +Z end, positive degrees lift the -Z end.
+	var dir: float = 1.0 if degrees < 0.0 else -1.0
+	var low_z := -dir * half_l
+	var high_z := dir * half_l
+	var low_y := -sink
+	var high_y := rise - sink
 
-	# Bright edge strip, as a child of the ramp so it tilts with the surface.
+	var low_left := Vector3(-half_w, low_y, low_z)
+	var low_right := Vector3(half_w, low_y, low_z)
+	var high_left := Vector3(-half_w, high_y, high_z)
+	var high_right := Vector3(half_w, high_y, high_z)
+	var low_left_base := Vector3(-half_w, -base, low_z)
+	var low_right_base := Vector3(half_w, -base, low_z)
+	var high_left_base := Vector3(-half_w, -base, high_z)
+	var high_right_base := Vector3(half_w, -base, high_z)
+	var inside := Vector3(0.0, (low_y + high_y) * 0.5 - 0.05, 0.0)
+
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_quad(surface, low_left, low_right, high_right, high_left, inside)          # slope
+	_quad(surface, high_left, high_right, high_right_base, high_left_base, inside)  # back
+	_quad(surface, low_left, high_left, high_left_base, low_left_base, inside)  # side
+	_quad(surface, low_right, high_right, high_right_base, low_right_base, inside)
+	_quad(surface, low_left, low_right, low_right_base, low_left_base, inside)
+	_quad(surface, low_left_base, low_right_base, high_right_base, high_left_base, inside)
+	surface.generate_normals()
+
+	var body := StaticBody3D.new()
+	body.name = "StuntRamp"
+	var mesh_instance := MeshInstance3D.new()
+	mesh_instance.mesh = surface.commit()
+	# Matte paint keeps the ramp colour readable instead of sky-coloured.
+	mesh_instance.material_override = _material(colour, false, 0.72, 0.0)
+	body.add_child(mesh_instance)
+
+	var shape := CollisionShape3D.new()
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = PackedVector3Array([
+		low_left, low_right, high_left, high_right,
+		low_left_base, low_right_base, high_left_base, high_right_base,
+	])
+	shape.shape = hull
+	body.add_child(shape)
+
+	# Bright edge strip, on the slope at the top edge, so it tilts with the ramp.
 	var lip := MeshInstance3D.new()
 	var lip_mesh := BoxMesh.new()
-	lip_mesh.size = Vector3(size.x * 0.90, 0.10, 0.55)
+	lip_mesh.size = Vector3(width * 0.90, 0.08, 0.5)
 	lip.mesh = lip_mesh
 	lip.material_override = _material(Color(0.98, 0.92, 0.72), true, 0.5, 0.0, 0.9)
-	lip.position = Vector3(0.0, size.y * 0.5, 0.0)
+	var lip_z := high_z - dir * 0.4
+	var lip_y := low_y + (high_y - low_y) * ((lip_z - low_z) / (high_z - low_z))
+	lip.position = Vector3(0.0, lip_y - 0.02, lip_z)
+	lip.rotation.x = -dir * angle
 	body.add_child(lip)
+
+	body.position = pos
+	add_child(body)
+
+
+## Add a four-corner face, split into two triangles that face outwards.
+func _quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3) -> void:
+	_tri(surface, a, b, c, inside)
+	_tri(surface, a, c, d, inside)
+
+
+## Add one triangle, wound so its normal points away from `inside`.
+func _tri(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, inside: Vector3) -> void:
+	if (b - a).cross(c - a).dot((a + b + c) / 3.0 - inside) < 0.0:
+		surface.add_vertex(a)
+		surface.add_vertex(c)
+		surface.add_vertex(b)
+	else:
+		surface.add_vertex(a)
+		surface.add_vertex(b)
+		surface.add_vertex(c)
 
 
 ## Every place a coin can appear: around the road, in the arena and in the city.
