@@ -18,6 +18,8 @@ const ARENA_HALF := 110.0 # outer wall distance
 const STUNT_CENTER := Vector3(78.0, 0.0, 0.0)
 const STUNT_HALF := Vector3(23.0, 0.0, 34.0)
 
+const TEX = preload("res://scripts/TextureLibrary.gd")
+
 var drift_zone: Node3D
 var speed_trap: Node3D
 var garage_pad: Node3D
@@ -27,8 +29,12 @@ var car = null
 var car_spawn := Vector3(LOOP_HX, 1.4, -26.0)
 var car_heading := PI
 
+# One small window pattern, made once and shared by all city buildings.
+var _facade_texture: ImageTexture
+
 
 func _ready() -> void:
+	_build_facade_texture()
 	_build_ground()
 	_build_road()
 	_build_walls()
@@ -59,7 +65,13 @@ func _build_ground() -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = box.size
 	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _material(Color(0.20, 0.21, 0.23))
+	# Cool, dark asphalt with a fine grain texture, so the lot does not look
+	# like a flat colour when the camera is close to the ground.
+	var ground_material := _material(Color(0.075, 0.078, 0.09), false, 0.95)
+	ground_material.albedo_texture = TEX.asphalt()
+	ground_material.uv1_scale = Vector3(46.0, 46.0, 1.0)
+	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mesh_instance.material_override = ground_material
 	body.add_child(mesh_instance)
 
 	body.position.y = -0.5
@@ -74,28 +86,44 @@ func _build_road() -> void:
 	# there are no gaps on the inside of a corner.
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var distance := 0.0
 	for i in points.size() - 1:
-		if points[i].distance_to(points[i + 1]) < 0.01:
+		var segment: float = points[i].distance_to(points[i + 1])
+		if segment < 0.01:
 			continue
+		var v0: float = distance / 4.0
+		var v1: float = (distance + segment) / 4.0
+		distance += segment
 		var p0 := _edge_point(points, offsets, i, ROAD_W * 0.5, 0.08)
 		var p1 := _edge_point(points, offsets, i + 1, ROAD_W * 0.5, 0.08)
 		var p2 := _edge_point(points, offsets, i + 1, -ROAD_W * 0.5, 0.08)
 		var p3 := _edge_point(points, offsets, i, -ROAD_W * 0.5, 0.08)
-		_triangle(surface, p0, p1, p2)
-		_triangle(surface, p0, p2, p3)
+		_tri_uv(surface, p0, p1, p2, Vector2(0.0, v0), Vector2(0.0, v1), Vector2(3.0, v1))
+		_tri_uv(surface, p0, p2, p3, Vector2(0.0, v0), Vector2(3.0, v1), Vector2(3.0, v0))
 	surface.generate_normals()
 
 	var road := MeshInstance3D.new()
 	road.mesh = surface.commit()
-	var road_material := _material(Color(0.09, 0.09, 0.10))
+	# Dark, slightly glossy asphalt with grain. The UVs above repeat the small
+	# texture along the loop, so the surface stays sharp without a big image.
+	var road_material := _material(Color(0.035, 0.036, 0.042), false, 0.80, 0.05)
+	road_material.albedo_texture = TEX.asphalt()
+	road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	road.material_override = road_material
 	add_child(road)
 
+	# Red and white kerbs outside the paint, so the road edge reads clearly.
+	var kerb_material := _material(Color(1, 1, 1), false, 0.72)
+	kerb_material.albedo_texture = TEX.kerb()
+	kerb_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_stripe(points, offsets, ROAD_W * 0.5 + 0.45, 0.45, Color(1, 1, 1), false, kerb_material, 0.14)
+	_stripe(points, offsets, -(ROAD_W * 0.5 + 0.45), 0.45, Color(1, 1, 1), false, kerb_material, 0.14)
+
 	# Centre line and edge lines make the loop easy to read at speed.
-	_stripe(points, offsets, 0.0, 0.30, Color(0.85, 0.85, 0.78), true)
-	_stripe(points, offsets, ROAD_W * 0.5 - 0.45, 0.16, Color(0.75, 0.75, 0.70), false)
-	_stripe(points, offsets, -(ROAD_W * 0.5 - 0.45), 0.16, Color(0.75, 0.75, 0.70), false)
+	_stripe(points, offsets, 0.0, 0.30, Color(0.52, 0.51, 0.46), true)
+	_stripe(points, offsets, ROAD_W * 0.5 - 0.45, 0.16, Color(0.52, 0.52, 0.49), false)
+	_stripe(points, offsets, -(ROAD_W * 0.5 - 0.45), 0.16, Color(0.52, 0.52, 0.49), false)
 
 
 ## Per-point sideways direction and miter scale, so the road keeps its width
@@ -134,24 +162,30 @@ func _edge_point(points: Array, offsets: Array, index: int, lateral: float, heig
 	return Vector3(point.x + offset.x, height, point.y + offset.y)
 
 
-## A flat painted stripe along the loop.
-func _stripe(points: Array, offsets: Array, lateral: float, half_width: float, colour: Color, dashed: bool) -> void:
+## A flat painted stripe along the loop. UVs run along the loop, so a texture
+## can repeat on the kerb without extra geometry.
+func _stripe(points: Array, offsets: Array, lateral: float, half_width: float, colour: Color, dashed: bool, material: Material = null, height: float = 0.11) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var step := 2 if dashed else 1
+	var distance := 0.0
 	for i in range(0, points.size() - 1, step):
-		if points[i].distance_to(points[i + 1]) < 0.01:
+		var segment: float = points[i].distance_to(points[i + 1])
+		if segment < 0.01:
 			continue
-		var p0 := _edge_point(points, offsets, i, lateral + half_width, 0.11)
-		var p1 := _edge_point(points, offsets, i + 1, lateral + half_width, 0.11)
-		var p2 := _edge_point(points, offsets, i + 1, lateral - half_width, 0.11)
-		var p3 := _edge_point(points, offsets, i, lateral - half_width, 0.11)
-		_triangle(surface, p0, p1, p2)
-		_triangle(surface, p0, p2, p3)
+		var v0: float = distance / 1.6
+		var v1: float = (distance + segment) / 1.6
+		distance += segment
+		var p0 := _edge_point(points, offsets, i, lateral + half_width, height)
+		var p1 := _edge_point(points, offsets, i + 1, lateral + half_width, height)
+		var p2 := _edge_point(points, offsets, i + 1, lateral - half_width, height)
+		var p3 := _edge_point(points, offsets, i, lateral - half_width, height)
+		_tri_uv(surface, p0, p1, p2, Vector2(0.0, v0), Vector2(0.0, v1), Vector2(1.0, v1))
+		_tri_uv(surface, p0, p2, p3, Vector2(0.0, v0), Vector2(1.0, v1), Vector2(1.0, v0))
 	surface.generate_normals()
 	var instance := MeshInstance3D.new()
 	instance.mesh = surface.commit()
-	instance.material_override = _material(colour, false)
+	instance.material_override = material if material != null else _material(colour, false, 0.62)
 	add_child(instance)
 
 
@@ -193,27 +227,91 @@ func _triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void
 	surface.add_vertex(c)
 
 
+## One triangle with a UV per corner, for textured surfaces.
+func _tri_uv(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ua: Vector2, ub: Vector2, uc: Vector2) -> void:
+	# Order a, c, b so the face normal points UP. The road and the kerbs are flat
+	# tops, and a downward normal made the kerbs invisible to back-face culling.
+	surface.set_uv(ua)
+	surface.add_vertex(a)
+	surface.set_uv(uc)
+	surface.add_vertex(c)
+	surface.set_uv(ub)
+	surface.add_vertex(b)
+
+
 # ------------------------------------------------------------------- walls --
 
 func _build_walls() -> void:
-	var colour := Color(0.32, 0.33, 0.36)
+	var colour := Color(0.30, 0.31, 0.35)
 	var wall_size := Vector3(ARENA_HALF * 2.0, 3.0, 2.0)
-	_solid_box(Vector3(0.0, 1.5, -ARENA_HALF), wall_size, colour)
-	_solid_box(Vector3(0.0, 1.5, ARENA_HALF), wall_size, colour)
-	_solid_box(Vector3(-ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour)
-	_solid_box(Vector3(ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour)
+	# Concrete texture with a repeat over each wall, so the long faces are not
+	# one flat colour from the car's low camera.
+	var wall_material := _material(colour, false, 0.9)
+	wall_material.albedo_texture = TEX.concrete()
+	wall_material.uv1_scale = Vector3(ARENA_HALF * 2.0 / 6.0, 1.0, 1.0)
+	wall_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var wall_south := _solid_box(Vector3(0.0, 1.5, -ARENA_HALF), wall_size, colour, wall_material)
+	var wall_north := _solid_box(Vector3(0.0, 1.5, ARENA_HALF), wall_size, colour, wall_material)
+	var wall_west := _solid_box(Vector3(-ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour, wall_material)
+	var wall_east := _solid_box(Vector3(ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour, wall_material)
+
+	# A warm trim line along the top of each wall frames the lot.
+	var trim := Color(0.95, 0.52, 0.18)
+	for wall in [wall_south, wall_north, wall_west, wall_east]:
+		var bounds: Vector3 = wall_size if wall in [wall_south, wall_north] else Vector3(2.0, 3.0, ARENA_HALF * 2.0)
+		_visual_box(
+			wall.position + Vector3(0.0, 1.55, 0.0),
+			Vector3(bounds.x + 0.06, 0.18, bounds.z + 0.06),
+			trim,
+			true,
+			_material(trim, true, 0.5, 0.0, 0.9)
+		)
 
 
 # ------------------------------------------------------------------- city --
 
-## Simple city blocks around the lot: boxes with colliders, no textures.
+## A 64 x 64 window pattern for the building faces. One shared texture keeps the
+## city cheap: no big maps, no shader, and the texture stays in GPU memory once.
+func _build_facade_texture() -> void:
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	# Concrete frame. It stays a little below white, so the paint colour of each
+	# building still shows through and the city does not wash out in the fog.
+	image.fill(Color(0.80, 0.81, 0.84))
+
+	# 4 x 4 windows, each with a dark glass pane and a thin frame.
+	var cell := size / 4
+	for row in 4:
+		for col in 4:
+			var x := col * cell + 3
+			var y := row * cell + 4
+			var w := cell - 6
+			var h := cell - 8
+			image.fill_rect(Rect2i(x, y, w, h), Color(0.30, 0.38, 0.50))
+			# A small lighter band sells the glass without extra geometry.
+			image.fill_rect(Rect2i(x, y, w, maxi(h / 4, 1)), Color(0.46, 0.56, 0.68))
+
+	image.generate_mipmaps()
+	_facade_texture = ImageTexture.create_from_image(image)
+
+
+## Simple city blocks around the lot. Windows come from one shared texture.
 ## The right side stays open for the stunt arena.
 func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261213
 	var palette: Array[Color] = [
-		Color(0.30, 0.32, 0.38), Color(0.36, 0.35, 0.33),
-		Color(0.25, 0.29, 0.34), Color(0.40, 0.38, 0.40),
+		Color(0.30, 0.34, 0.42),  # cool steel
+		Color(0.44, 0.40, 0.35),  # warm concrete
+		Color(0.23, 0.28, 0.35),  # deep blue grey
+		Color(0.46, 0.43, 0.45),  # pale stone
+		Color(0.38, 0.31, 0.29),  # brick
+	]
+	var neon_colors: Array[Color] = [
+		Color(0.20, 0.80, 1.00),
+		Color(1.00, 0.45, 0.20),
+		Color(0.55, 1.00, 0.55),
+		Color(1.00, 0.80, 0.25),
 	]
 
 	var slots: Array[Vector3] = []
@@ -233,14 +331,22 @@ func _build_city() -> void:
 			slots.append(Vector3(float(x), 0.0, z))
 			slots.append(Vector3(float(x), 0.0, -z))
 
+	var trim_count := 0
 	for slot in slots:
 		var width := rng.randf_range(12.0, 18.0)
 		var depth := rng.randf_range(12.0, 18.0)
 		var height := rng.randf_range(7.0, 30.0)
 		var colour: Color = palette[rng.randi_range(0, palette.size() - 1)]
-		colour = colour.lightened(rng.randf_range(0.0, 0.08))
+		colour = colour.lightened(rng.randf_range(0.0, 0.10))
 
-		var body := _solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour)
+		# Each block gets its own sheen: matte concrete, glossy glass tower or a
+		# metal roof. Varied roughness is what makes the skyline read in 3D.
+		var facade := _material(colour, false, rng.randf_range(0.50, 0.92), rng.randf_range(0.0, 0.30))
+		facade.albedo_texture = _facade_texture
+		facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
+		facade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+		var body := _solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
 		body.name = "Building%02d" % int(slot.x + slot.z)
 		# Small roof block, so the skyline is not a row of flat tops.
 		_visual_box(
@@ -248,6 +354,25 @@ func _build_city() -> void:
 			Vector3(width * 0.45, 2.4, depth * 0.45),
 			colour.lightened(0.15)
 		)
+		# Some roofs are metal, which catches a different highlight than concrete.
+		_visual_box(
+			slot + Vector3(0.0, height + 0.1, 0.0),
+			Vector3(width + 0.1, 0.2, depth + 0.1),
+			colour.lightened(0.22),
+			false,
+			_material(colour.lightened(0.22), false, 0.35, 0.45)
+		)
+		# Neon roof trim on every third block: a clear landmark and a colour pop.
+		if trim_count % 3 == 1:
+			var neon: Color = neon_colors[rng.randi_range(0, neon_colors.size() - 1)]
+			_visual_box(
+				slot + Vector3(0.0, height + 2.5, 0.0),
+				Vector3(width * 1.02, 0.22, depth * 1.02),
+				neon,
+				true,
+				_material(neon, true, 0.5, 0.0, 1.0)
+			)
+		trim_count += 1
 
 
 ## Open area for jumps and slides. Marked, but not walled, so it is easy to enter.
@@ -255,26 +380,55 @@ func _build_stunt_arena() -> void:
 	var pad := _visual_box(
 		STUNT_CENTER + Vector3(0.0, 0.03, 0.0),
 		Vector3(STUNT_HALF.x * 2.0, 0.06, STUNT_HALF.z * 2.0),
-		Color(0.16, 0.17, 0.20)
+		Color(0.13, 0.14, 0.18)
 	)
 	pad.name = "StuntFloor"
+	# A cold blue-grey painted surface, different from the lot asphalt.
+	var pad_material := _material(Color(0.09, 0.10, 0.125), false, 0.9, 0.05)
+	pad_material.albedo_texture = TEX.arena()
+	pad_material.uv1_scale = Vector3(8.0, 8.0, 1.0)
+	pad_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	pad.material_override = pad_material
+
+	# Pale guide lines down the floor, so the runway is easy to follow.
+	for x in [-7.0, 7.0]:
+		_visual_box(
+			STUNT_CENTER + Vector3(x, 0.09, 0.0),
+			Vector3(0.35, 0.02, STUNT_HALF.z * 2.0 - 4.0),
+			Color(0.72, 0.74, 0.78)
+		)
 
 	# Edge markers every few metres: easy to see, no colliders.
-	var marker := Color(1.0, 0.55, 0.15)
+	var marker_colors: Array[Color] = [
+		Color(1.0, 0.52, 0.12),
+		Color(1.0, 0.82, 0.20),
+	]
+	var index := 0
 	for z in range(-34, 35, 8):
-		_visual_box(STUNT_CENTER + Vector3(-STUNT_HALF.x, 0.6, float(z)), Vector3(0.5, 1.2, 0.5), marker, true)
-		_visual_box(STUNT_CENTER + Vector3(STUNT_HALF.x, 0.6, float(z)), Vector3(0.5, 1.2, 0.5), marker, true)
+		var colour: Color = marker_colors[index % marker_colors.size()]
+		var marker_mat := _material(colour, true, 0.55, 0.0, 0.65)
+		_visual_box(STUNT_CENTER + Vector3(-STUNT_HALF.x, 0.65, float(z)), Vector3(0.55, 1.3, 0.55), colour, true, marker_mat)
+		_visual_box(STUNT_CENTER + Vector3(STUNT_HALF.x, 0.65, float(z)), Vector3(0.55, 1.3, 0.55), colour, true, marker_mat)
+		index += 1
 
 	# Ramps, laid along the Z axis so the player can hit them from the road.
-	_ramp(STUNT_CENTER + Vector3(-10.0, 0.0, -14.0), Vector3(9.0, 2.6, 14.0), -11.0)
-	_ramp(STUNT_CENTER + Vector3(9.0, 0.0, 10.0), Vector3(9.0, 2.2, 12.0), 10.0)
-	_ramp(STUNT_CENTER + Vector3(0.0, 0.0, 24.0), Vector3(14.0, 3.2, 16.0), -9.0)
+	_ramp(STUNT_CENTER + Vector3(-10.0, 0.0, -14.0), Vector3(9.0, 2.6, 14.0), -11.0, Color(0.78, 0.24, 0.05))
+	_ramp(STUNT_CENTER + Vector3(9.0, 0.0, 10.0), Vector3(9.0, 2.2, 12.0), 10.0, Color(0.08, 0.36, 0.80))
+	_ramp(STUNT_CENTER + Vector3(0.0, 0.0, 24.0), Vector3(14.0, 3.2, 16.0), -9.0, Color(0.80, 0.58, 0.03))
 
 	# A few crates to dodge and knock about.
 	for i in 3:
 		var base := STUNT_CENTER + Vector3(12.0, 0.0, -22.0 + i * 2.2)
-		_solid_box(base + Vector3(0.0, 0.9, 0.0), Vector3(1.8, 1.8, 1.8), Color(0.45, 0.30, 0.16))
-		_solid_box(base + Vector3(0.0, 2.7, 0.0), Vector3(1.5, 1.5, 1.5), Color(0.52, 0.36, 0.20))
+		var crate := _solid_box(base + Vector3(0.0, 0.9, 0.0), Vector3(1.8, 1.8, 1.8), Color(0.44, 0.29, 0.15))
+		var mesh := crate.get_child(1) as MeshInstance3D
+		if mesh != null:
+			mesh.material_override = _material(Color(0.44, 0.29, 0.15), false, 0.78, 0.0)
+		# A metal band across the top edge lifts the crate off the dark floor.
+		_visual_box(base + Vector3(0.0, 1.78, 0.0), Vector3(1.86, 0.12, 1.86), Color(0.62, 0.62, 0.66), false)
+		var crate_top := _solid_box(base + Vector3(0.0, 2.7, 0.0), Vector3(1.5, 1.5, 1.5), Color(0.52, 0.36, 0.20))
+		var top_mesh := crate_top.get_child(1) as MeshInstance3D
+		if top_mesh != null:
+			top_mesh.material_override = _material(Color(0.52, 0.36, 0.20), false, 0.72, 0.0)
 
 	var label := Label3D.new()
 	label.text = "STUNT ARENA"
@@ -287,9 +441,22 @@ func _build_stunt_arena() -> void:
 
 
 ## A tilted solid box that acts as a jump ramp.
-func _ramp(pos: Vector3, size: Vector3, degrees: float) -> void:
-	var body := _solid_box(pos + Vector3(0.0, size.y * 0.5 - 0.4, 0.0), size, Color(0.30, 0.33, 0.40))
+func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
+	var body := _solid_box(pos + Vector3(0.0, size.y * 0.5 - 0.4, 0.0), size, colour)
 	body.rotation.x = deg_to_rad(degrees)
+	var mesh := body.get_child(1) as MeshInstance3D
+	if mesh != null:
+		# Matte paint keeps the ramp colour readable instead of sky-coloured.
+		mesh.material_override = _material(colour, false, 0.72, 0.0)
+
+	# Bright edge strip, as a child of the ramp so it tilts with the surface.
+	var lip := MeshInstance3D.new()
+	var lip_mesh := BoxMesh.new()
+	lip_mesh.size = Vector3(size.x * 0.90, 0.10, 0.55)
+	lip.mesh = lip_mesh
+	lip.material_override = _material(Color(0.98, 0.92, 0.72), true, 0.5, 0.0, 0.9)
+	lip.position = Vector3(0.0, size.y * 0.5, 0.0)
+	body.add_child(lip)
 
 
 ## Every place a coin can appear: around the road, in the arena and in the city.
@@ -344,19 +511,21 @@ func _build_garage_pad() -> void:
 
 # ------------------------------------------------------------------ helpers --
 
-func _material(colour: Color, emissive: bool = false) -> StandardMaterial3D:
+func _material(colour: Color, emissive: bool = false, roughness: float = 0.85, metallic: float = 0.0, energy: float = 1.4) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = colour
-	material.roughness = 0.85
+	material.roughness = roughness
+	material.metallic = metallic
+	material.metallic_specular = 0.35
 	if emissive:
 		material.emission_enabled = true
 		material.emission = colour
-		material.emission_energy_multiplier = 1.4
+		material.emission_energy_multiplier = energy
 	return material
 
 
-## A visible box that also has a collider.
-func _solid_box(pos: Vector3, size: Vector3, colour: Color) -> StaticBody3D:
+## A visible box that also has a collider. Pass a material for texture or sheen.
+func _solid_box(pos: Vector3, size: Vector3, colour: Color, material: Material = null) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -368,7 +537,7 @@ func _solid_box(pos: Vector3, size: Vector3, colour: Color) -> StaticBody3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _material(colour)
+	mesh_instance.material_override = material if material != null else _material(colour)
 	body.add_child(mesh_instance)
 
 	body.position = pos
@@ -377,12 +546,12 @@ func _solid_box(pos: Vector3, size: Vector3, colour: Color) -> StaticBody3D:
 
 
 ## A visible box with no collider (posts, signs, markers).
-func _visual_box(pos: Vector3, size: Vector3, colour: Color, emissive: bool = false) -> MeshInstance3D:
+func _visual_box(pos: Vector3, size: Vector3, colour: Color, emissive: bool = false, material: Material = null) -> MeshInstance3D:
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _material(colour, emissive)
+	mesh_instance.material_override = material if material != null else _material(colour, emissive)
 	mesh_instance.position = pos
 	add_child(mesh_instance)
 	return mesh_instance

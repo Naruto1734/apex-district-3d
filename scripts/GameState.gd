@@ -214,6 +214,37 @@ func set_paint(index: int) -> void:
 	save()
 
 
+# ------------------------------------------------------------- developer ---
+
+## Give every car, without changing which one is in use.
+func unlock_all_cars() -> void:
+	for index in cars.size():
+		if not owned.has(index):
+			owned.append(index)
+	garage_changed.emit()
+	save()
+
+
+func max_upgrades() -> void:
+	engine_level = MAX_LEVEL
+	tire_level = MAX_LEVEL
+	garage_changed.emit()
+	save()
+
+
+## Back to a fresh save. Used only from the Developer panel.
+func reset_save() -> void:
+	cash = START_CASH
+	owned = [0]
+	current_car = 0
+	engine_level = 0
+	tire_level = 0
+	paint = 0
+	cash_changed.emit(cash)
+	garage_changed.emit()
+	save()
+
+
 func upgrade_cost(level: int) -> int:
 	return UPGRADE_COSTS[clampi(level, 0, MAX_LEVEL - 1)]
 

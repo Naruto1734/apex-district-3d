@@ -37,14 +37,39 @@ func _build_visuals() -> void:
 	mesh.size = Vector3(zone_size.x, 0.05, zone_size.z)
 	patch.mesh = mesh
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.95, 0.6, 0.15, 0.18)
+	# A light orange tint, not a solid slab: the road under it must still read.
+	material.albedo_color = Color(1.0, 0.58, 0.12, 0.10)
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.emission_enabled = true
-	material.emission = Color(0.9, 0.55, 0.1)
-	material.emission_energy_multiplier = 0.5
+	material.emission = Color(1.0, 0.52, 0.10)
+	material.emission_energy_multiplier = 0.22
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	patch.material_override = material
 	patch.position.y = 0.06
 	add_child(patch)
+
+	# Bright border bars: the zone edge is clear even on a dark phone screen.
+	var edge := StandardMaterial3D.new()
+	edge.albedo_color = Color(1.0, 0.62, 0.15)
+	edge.emission_enabled = true
+	edge.emission = Color(1.0, 0.55, 0.1)
+	edge.emission_energy_multiplier = 0.75
+	for side in [-1.0, 1.0]:
+		var bar_x := MeshInstance3D.new()
+		var mesh_x := BoxMesh.new()
+		mesh_x.size = Vector3(zone_size.x, 0.06, 0.5)
+		bar_x.mesh = mesh_x
+		bar_x.material_override = edge
+		bar_x.position = Vector3(0.0, 0.08, side * zone_size.z * 0.5)
+		add_child(bar_x)
+
+		var bar_z := MeshInstance3D.new()
+		var mesh_z := BoxMesh.new()
+		mesh_z.size = Vector3(0.5, 0.06, zone_size.z)
+		bar_z.mesh = mesh_z
+		bar_z.material_override = edge
+		bar_z.position = Vector3(side * zone_size.x * 0.5, 0.08, 0.0)
+		add_child(bar_z)
 
 	var label := Label3D.new()
 	label.text = "DRIFT ZONE"

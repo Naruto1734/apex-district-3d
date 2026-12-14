@@ -3,6 +3,8 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
+Current build: **Alpha 1.2** (shown on the HUD and in the garage panel).
+
 ## Install the APK on a phone
 
 Download `builds/apex-district-3d.apk` from this repo and open it on an Android
@@ -48,7 +50,11 @@ installs without signing needs a paid Apple Developer account ($99 / year).
 | Brake / reverse | BRAKE pad | S or Down |
 | Handbrake (drift) | DRIFT pad | Space |
 | Garage menu | GARAGE button or the green pad | G |
-| Reset car | — | R |
+| Reset car | RESET CAR button (driving or pause menu) | R |
+| Pause menu | PAUSE button | P or Esc |
+
+The touch pads scale with the screen and keep a clear gap between BRAKE and GAS.
+A held pad gets a brighter ring, so a missed touch is easy to see.
 
 ## The lot
 
@@ -65,6 +71,28 @@ installs without signing needs a paid Apple Developer account ($99 / year).
   between them.
 - **Coins**: gold coins on the road, in the arena and in the city. Each one pays
   $25 and comes back after 6 seconds, so there is always something to collect.
+
+## Pause menu, options and codes
+
+The PAUSE button (or P / Esc) stops the game with `get_tree().paused = true`, while
+the menus stay live. Resume, Reset Car and Options are in that menu.
+
+**Options** has three parts:
+
+- **Music**: on/off and a volume slider. The game music is made in code (a short
+  pad loop), so the project still has no audio file.
+- **Graphics**: Low, Medium or High. Low turns shadows, fog and coin light
+  columns off. High adds 2x smoothing (MSAA). Medium is the default.
+- **Codes**: a text field for player codes. Each code can be used once.
+
+Settings and claimed codes save to `user://settings.json`.
+
+Player codes: `APEX2026` (+$2,500), `DRIFTKING` (+$5,000), `GOLDENRUN` (+$1,000)
+and `TUNER10` (+$10,000).
+
+There is also a separate **developer code** field. The exact code unlocks a
+Developer panel with test tools: add $10,000 test cash, unlock all 7 cars, max
+upgrades, debug info (frame rate and car position) and reset save data.
 
 ## Quests
 
@@ -109,10 +137,37 @@ to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District
 | `scripts/SpeedTrap.gd` | Two gates, top speed, cash tiers. |
 | `scripts/DriftZone.gd` | Slip-based points, cash on exit. |
 | `scripts/GaragePad.gd` | Trigger pad that opens the garage. |
-| `scripts/HUD.gd` | Speed/cash/status, Garage button, buy & upgrade panel. |
+| `scripts/HUD.gd` | Speed/cash/status, Pause/Reset/Garage buttons, buy & upgrade panel. |
 | `scripts/TouchControls.gd` | Multi-touch steering/gas/brake/drift pads, drawn in code. |
 | `scripts/CameraRig.gd` | Chase camera that pulls back with speed. |
+| `scripts/PauseMenu.gd` | Pause, options, player codes and the Developer panel. |
+| `scripts/Settings.gd` | Autoload. Music, graphics preset, claimed codes, developer unlock. |
+| `scripts/Music.gd` | Autoload. Code-made music loop. |
+| `scripts/Codes.gd` | Autoload. Player code list and the developer code check. |
+| `scripts/TextureLibrary.gd` | All textures, made in code at startup (64 or 128 px). |
 
-All art is primitive meshes and flat materials, so the build has no textures and
-stays light for mid-range phones. To expand: add cars to `GameState.cars`, add
-zones to `World.gd` and copy the two challenge scripts.
+All art is primitive meshes and small code-made textures, so the build stays
+light for mid-range phones. The road, kerbs, lot, arena floor, car body panels
+and wheels use these textures with UVs that repeat a small image. To expand: add
+cars to `GameState.cars`, add zones to `World.gd` and copy the two challenge
+scripts.
+
+## Alpha 1.2 visual pass
+
+Alpha 1.1 was the crash-fixed baseline. Alpha 1.2 keeps every system and adds
+looks only:
+
+- **City**: a 64 x 64 window texture shared by all 72 buildings, per-building
+  roughness and metal roof caps, and neon roof trim on every third block.
+- **Road and lot**: glossier asphalt, concrete kerbs, brighter paint, and a warm
+  trim line on the walls. Light distance fog and a weak fill light add depth.
+- **Stunt arena**: coloured ramps with bright lips, metal bands on the crates,
+  guide lines and two-colour edge markers.
+- **Cars**: glossier paint with a soft edge glow, and rear lamps that go bright
+  red on BRAKE and white in reverse. Tyre smoke grows and fades as it drifts.
+- **Coins**: gold disc with a raised rim, ground glow ring, light column and a
+  gentle bob. **Gates**: each speed trap gate is now a full frame with a top bar,
+  a centre lamp and painted start and finish lines.
+
+No heavy shader and no big texture was added: one 64 x 64 image is the only
+texture in the project, so Android and iOS 15.0+ memory limits stay safe.

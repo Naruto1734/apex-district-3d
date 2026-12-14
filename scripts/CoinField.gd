@@ -19,3 +19,10 @@ func _ready() -> void:
 func _on_collected(value: int) -> void:
 	GameState.add_cash(value)
 	coin_collected.emit(value)
+
+
+## Graphics preset hook: hide the coin light columns on Low.
+func set_beams_visible(on: bool) -> void:
+	for child in get_children():
+		if child.has_method("set_beam_visible"):
+			child.set_beam_visible(on)

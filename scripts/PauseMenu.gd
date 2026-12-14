@@ -1,0 +1,463 @@
+extends CanvasLayer
+## Pause menu, options and the developer panel.
+##
+## The game tree is paused while this menu is open. Every node here runs with
+## PROCESS_MODE_ALWAYS, so the buttons, sliders and text fields stay usable.
+
+var game = null
+
+var _root: Control
+var _main_panel: PanelContainer
+var _options_panel: PanelContainer
+var _dev_panel: PanelContainer
+
+var _music_check: CheckButton
+var _volume_slider: HSlider
+var _volume_label: Label
+var _graphics_label: Label
+var _code_input: LineEdit
+var _code_feedback: Label
+var _dev_input: LineEdit
+var _dev_feedback: Label
+var _dev_open_button: Button
+var _dev_state_label: Label
+var _dev_panel_feedback: Label
+var _debug_button: Button
+
+var _graphics_buttons: Array = []
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 10
+	_build()
+	visible = false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_P:
+			close()
+			get_viewport().set_input_as_handled()
+
+
+# ------------------------------------------------------------------ public ---
+
+func open() -> void:
+	if visible:
+		return
+	if game != null:
+		game.on_pause_opened()
+	_show_main()
+	_refresh_options()
+	visible = true
+	get_tree().paused = true
+
+
+func close() -> void:
+	if not visible:
+		return
+	visible = false
+	get_tree().paused = false
+	if game != null:
+		game.on_pause_closed()
+
+
+# ------------------------------------------------------------------- build ---
+
+func _build() -> void:
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_root)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.04, 0.06, 0.74)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(dim)
+
+	_build_main_panel()
+	_build_options_panel()
+	_build_developer_panel()
+
+
+func _make_panel(size: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -size.x * 0.5
+	panel.offset_right = size.x * 0.5
+	panel.offset_top = -size.y * 0.5
+	panel.offset_bottom = size.y * 0.5
+	panel.process_mode = Node.PROCESS_MODE_ALWAYS
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.08, 0.11, 0.98)
+	style.border_color = Color(0.45, 0.65, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(18)
+	style.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _make_theme()
+	_root.add_child(panel)
+	return panel
+
+
+## One theme for every panel, so buttons, text fields and sliders are easy to
+## see on a phone screen and look the same in both menus.
+func _make_theme() -> Theme:
+	var theme := Theme.new()
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.12, 0.15, 0.21)
+	normal.border_color = Color(0.32, 0.44, 0.60)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(8)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.19, 0.25, 0.35)
+	hover.border_color = Color(0.48, 0.65, 0.88)
+
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.28, 0.40, 0.58)
+
+	theme.set_stylebox("normal", "Button", normal)
+	theme.set_stylebox("hover", "Button", hover)
+	theme.set_stylebox("pressed", "Button", pressed)
+	theme.set_stylebox("focus", "Button", hover)
+	theme.set_color("font_color", "Button", Color(0.92, 0.95, 1.0))
+	theme.set_font_size("font_size", "Button", 20)
+
+	theme.set_stylebox("normal", "LineEdit", normal)
+	theme.set_stylebox("focus", "LineEdit", hover)
+	theme.set_color("font_color", "LineEdit", Color(0.92, 0.95, 1.0))
+	theme.set_color("font_placeholder_color", "LineEdit", Color(0.62, 0.68, 0.78))
+	theme.set_font_size("font_size", "LineEdit", 20)
+
+	theme.set_color("font_color", "CheckButton", Color(0.90, 0.93, 1.0))
+	theme.set_font_size("font_size", "CheckButton", 20)
+	return theme
+
+
+func _build_main_panel() -> void:
+	_main_panel = _make_panel(Vector2(760, 430))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	_main_panel.add_child(column)
+
+	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 1.2", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_spacer(8))
+
+	column.add_child(_make_button("RESUME", close))
+	column.add_child(_make_button("RESET CAR", _on_reset))
+	column.add_child(_make_button("OPTIONS", _show_options))
+
+
+func _build_options_panel() -> void:
+	_options_panel = _make_panel(Vector2(820, 660))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_options_panel.add_child(scroll)
+
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 10)
+	scroll.add_child(column)
+
+	column.add_child(_make_label("OPTIONS", 34, Color(0.78, 0.90, 1.0)))
+
+	# Music.
+	column.add_child(_make_label("MUSIC", 18, Color(0.7, 0.7, 0.75)))
+	_music_check = CheckButton.new()
+	_music_check.text = "Music on"
+	_music_check.add_theme_font_size_override("font_size", 22)
+	_music_check.toggled.connect(_on_music_toggled)
+	column.add_child(_music_check)
+
+	_volume_label = _make_label("Volume  45%", 18, Color(0.8, 0.82, 0.88))
+	column.add_child(_volume_label)
+	_volume_slider = HSlider.new()
+	_volume_slider.min_value = 0
+	_volume_slider.max_value = 100
+	_volume_slider.step = 1
+	_volume_slider.custom_minimum_size = Vector2(0, 40)
+	_volume_slider.value_changed.connect(_on_volume_changed)
+	column.add_child(_volume_slider)
+
+	# Graphics.
+	column.add_child(_make_label("GRAPHICS", 18, Color(0.7, 0.7, 0.75)))
+	var graphics_row := HBoxContainer.new()
+	graphics_row.add_theme_constant_override("separation", 10)
+	column.add_child(graphics_row)
+	var presets := ["LOW", "MEDIUM", "HIGH"]
+	for index in presets.size():
+		var button := Button.new()
+		button.text = presets[index]
+		button.custom_minimum_size = Vector2(0, 50)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 20)
+		button.pressed.connect(_on_graphics_pressed.bind(index))
+		graphics_row.add_child(button)
+		_graphics_buttons.append(button)
+	_graphics_label = _make_label("", 17, Color(0.72, 0.82, 0.92))
+	_graphics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_graphics_label)
+
+	# Player codes.
+	column.add_child(_make_label("CODES", 18, Color(0.7, 0.7, 0.75)))
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 10)
+	column.add_child(code_row)
+	_code_input = LineEdit.new()
+	_code_input.placeholder_text = "ENTER CODE"
+	_code_input.custom_minimum_size = Vector2(0, 50)
+	_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_code_input.add_theme_font_size_override("font_size", 22)
+	_code_input.text_submitted.connect(func(_text: String) -> void: _on_apply_code())
+	code_row.add_child(_code_input)
+	var apply_button := Button.new()
+	apply_button.text = "APPLY"
+	apply_button.custom_minimum_size = Vector2(130, 50)
+	apply_button.add_theme_font_size_override("font_size", 20)
+	apply_button.pressed.connect(_on_apply_code)
+	code_row.add_child(apply_button)
+
+	_code_feedback = _make_label("", 18, Color(1.0, 0.85, 0.45))
+	_code_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_code_feedback)
+
+	# Developer code.
+	column.add_child(_make_label("DEVELOPER CODE", 18, Color(0.7, 0.7, 0.75)))
+	var dev_row := HBoxContainer.new()
+	dev_row.add_theme_constant_override("separation", 10)
+	column.add_child(dev_row)
+	_dev_input = LineEdit.new()
+	_dev_input.placeholder_text = "DEVELOPER CODE"
+	_dev_input.custom_minimum_size = Vector2(0, 50)
+	_dev_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dev_input.add_theme_font_size_override("font_size", 18)
+	_dev_input.text_submitted.connect(func(_text: String) -> void: _on_unlock_developer())
+	dev_row.add_child(_dev_input)
+	var unlock_button := Button.new()
+	unlock_button.text = "UNLOCK"
+	unlock_button.custom_minimum_size = Vector2(130, 50)
+	unlock_button.add_theme_font_size_override("font_size", 20)
+	unlock_button.pressed.connect(_on_unlock_developer)
+	dev_row.add_child(unlock_button)
+
+	_dev_feedback = _make_label("", 18, Color(1.0, 0.85, 0.45))
+	_dev_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_dev_feedback)
+
+	_dev_open_button = _make_button("OPEN DEVELOPER PANEL", _show_developer)
+	_dev_open_button.visible = false
+	column.add_child(_dev_open_button)
+
+	column.add_child(_spacer(6))
+	column.add_child(_make_button("BACK", _show_main))
+
+
+func _build_developer_panel() -> void:
+	_dev_panel = _make_panel(Vector2(820, 600))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	_dev_panel.add_child(column)
+
+	column.add_child(_make_label("DEVELOPER", 34, Color(1.0, 0.75, 0.35)))
+	column.add_child(_make_label("Test tools. These change your save file.", 18, Color(0.78, 0.72, 0.66)))
+	column.add_child(_spacer(4))
+
+	_dev_state_label = _make_label("", 18, Color(0.72, 0.82, 0.92))
+	column.add_child(_dev_state_label)
+
+	column.add_child(_make_button("ADD $10,000 TEST CASH", _on_dev_cash))
+	column.add_child(_make_button("UNLOCK ALL 7 CARS", _on_dev_cars))
+	column.add_child(_make_button("MAX UPGRADES", _on_dev_upgrades))
+
+	_debug_button = _make_button("DEBUG INFO: OFF", _on_dev_debug)
+	column.add_child(_debug_button)
+
+	column.add_child(_make_button("RESET SAVE DATA", _on_dev_reset_save))
+	_dev_panel_feedback = _make_label("", 18, Color(1.0, 0.85, 0.45))
+	_dev_panel_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_dev_panel_feedback)
+	column.add_child(_make_button("BACK", _show_options))
+
+
+# ------------------------------------------------------------------ panels ---
+
+func _show_main() -> void:
+	_main_panel.visible = true
+	_options_panel.visible = false
+	_dev_panel.visible = false
+
+
+func _show_options() -> void:
+	_main_panel.visible = false
+	_options_panel.visible = true
+	_dev_panel.visible = false
+	_refresh_options()
+
+
+func _show_developer() -> void:
+	_main_panel.visible = false
+	_options_panel.visible = false
+	_dev_panel.visible = true
+	_refresh_developer()
+
+
+func _refresh_options() -> void:
+	_music_check.set_pressed_no_signal(Settings.music_enabled)
+	_volume_slider.set_value_no_signal(Settings.music_volume * 100.0)
+	_volume_label.text = "Volume  %d%%" % int(Settings.music_volume * 100.0)
+
+	var names := ["Low", "Medium", "High"]
+	for index in _graphics_buttons.size():
+		var button: Button = _graphics_buttons[index]
+		button.text = names[index].to_upper() if index == Settings.graphics else names[index]
+	_graphics_label.text = "Now: %s.  Low turns shadows and fog off.  High adds 2x smoothing." % names[Settings.graphics]
+
+	_dev_open_button.visible = Settings.developer_unlocked
+	_dev_input.editable = not Settings.developer_unlocked
+	if Settings.developer_unlocked:
+		_dev_input.text = ""
+		_dev_input.placeholder_text = "DEVELOPER UNLOCKED"
+		_dev_feedback.text = "Developer panel is unlocked."
+
+
+func _refresh_developer() -> void:
+	_dev_state_label.text = "Cash $%s    Cars owned %d/%d    Engine Lv %d    Tires Lv %d" % [
+		str(GameState.cash), GameState.owned.size(), GameState.cars.size(),
+		GameState.engine_level, GameState.tire_level,
+	]
+	_debug_button.text = "DEBUG INFO: ON" if Settings.debug_info else "DEBUG INFO: OFF"
+	_dev_panel_feedback.text = ""
+
+
+# ---------------------------------------------------------------- handlers ---
+
+func _on_reset() -> void:
+	if game != null:
+		game.reset_car()
+	close()
+
+
+func _on_music_toggled(on: bool) -> void:
+	Settings.set_music_enabled(on)
+	_refresh_options()
+
+
+func _on_volume_changed(value: float) -> void:
+	Settings.set_music_volume(value / 100.0)
+	_volume_label.text = "Volume  %d%%" % int(value)
+
+
+func _on_graphics_pressed(index: int) -> void:
+	Settings.set_graphics(index)
+	_refresh_options()
+
+
+func _on_apply_code() -> void:
+	var result := Codes.redeem(_code_input.text)
+	_code_feedback.text = String(result.message)
+	if bool(result.ok):
+		_code_input.text = ""
+		if game != null:
+			game.on_reward_applied()
+
+
+func _on_unlock_developer() -> void:
+	if Settings.developer_unlocked:
+		_dev_feedback.text = "Already unlocked."
+		_refresh_options()
+		return
+	if Codes.is_developer_code(_dev_input.text):
+		Settings.unlock_developer()
+		_dev_input.text = ""
+		_dev_feedback.text = ""
+		_refresh_options()
+		_show_developer()
+	else:
+		_dev_feedback.text = "Wrong developer code."
+
+
+func _on_dev_cash() -> void:
+	GameState.add_cash(10000)
+	_refresh_developer()
+	_dev_panel_feedback.text = "Added $10,000."
+
+
+func _on_dev_cars() -> void:
+	GameState.unlock_all_cars()
+	_refresh_developer()
+	_dev_panel_feedback.text = "All 7 cars are unlocked."
+
+
+func _on_dev_upgrades() -> void:
+	GameState.max_upgrades()
+	_refresh_developer()
+	_dev_panel_feedback.text = "Engine and tires are at max level."
+
+
+func _on_dev_debug() -> void:
+	Settings.set_debug_info(not Settings.debug_info)
+	if game != null:
+		game.apply_debug_info()
+	_refresh_developer()
+
+
+func _on_dev_reset_save() -> void:
+	GameState.reset_save()
+	_refresh_developer()
+	_dev_panel_feedback.text = "Save reset to the starting state."
+
+
+# ----------------------------------------------------------------- helpers ---
+
+func _make_label(text: String, font_size: int, colour: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", colour)
+	return label
+
+
+func _make_button(text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, 56)
+	button.add_theme_font_size_override("font_size", 22)
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.13, 0.16, 0.22)
+	normal.border_color = Color(0.30, 0.42, 0.58)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(10)
+	button.add_theme_stylebox_override("normal", normal)
+
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.20, 0.26, 0.36)
+	hover.border_color = Color(0.45, 0.62, 0.85)
+	button.add_theme_stylebox_override("hover", hover)
+
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.28, 0.40, 0.58)
+	button.add_theme_stylebox_override("pressed", pressed)
+
+	button.pressed.connect(callback)
+	return button
+
+
+func _spacer(height: float) -> Control:
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, height)
+	return spacer

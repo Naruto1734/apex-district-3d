@@ -84,8 +84,10 @@ func _finish() -> void:
 
 
 func _build_visuals() -> void:
-	# Gate posts on both sides of the road.
+	# Gate posts on both sides of the road, joined by a top bar, so each gate is
+	# a clean frame that reads from a long way down the straight.
 	var blue := Color(0.25, 0.6, 1.0)
+	var white := Color(0.92, 0.96, 1.0)
 	for z in [entry_z, exit_z]:
 		for side in [-1.0, 1.0]:
 			_visual_box(
@@ -94,6 +96,30 @@ func _build_visuals() -> void:
 				blue,
 				true
 			)
+		# Crossbar over the road.
+		_visual_box(
+			Vector3(gate_x, 5.1, z),
+			Vector3(gate_width + 2.4, 0.32, 0.5),
+			blue,
+			true
+		)
+		# Bright centre lamp on the crossbar.
+		_visual_box(
+			Vector3(gate_x, 5.1, z - 0.3),
+			Vector3(1.1, 0.5, 0.18),
+			white,
+			true
+		)
+
+	# Painted start and finish lines across the road: white on the inside of each
+	# gate, so the speed run has a clear start and end.
+	for z in [entry_z, exit_z]:
+		_visual_box(
+			Vector3(gate_x, 0.115, z),
+			Vector3(gate_width - 0.4, 0.02, 0.55),
+			white,
+			false
+		)
 
 	var label := Label3D.new()
 	label.text = "SPEED TRAP"

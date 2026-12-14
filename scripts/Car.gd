@@ -26,6 +26,9 @@ const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 var _wheels: Array = []        # wheel spin nodes (all four)
 var _front_hubs: Array = []    # steering nodes (front only)
 var _smoke: Array = []
+var _brake_materials: Array = []  # rear lamp materials, brightened on brake
+
+const TEX = preload("res://scripts/TextureLibrary.gd")
 var _shape: CollisionShape3D
 var _body_mesh: MeshInstance3D
 var _paint: StandardMaterial3D
@@ -81,8 +84,18 @@ func _build_collision() -> void:
 func _build_body() -> void:
 	_paint = StandardMaterial3D.new()
 	_paint.albedo_color = Color(0.8, 0.8, 0.85)
-	_paint.metallic = 0.4
-	_paint.roughness = 0.35
+	# Car paint: a clear, glossy finish with a soft edge glow so the 7 garage
+	# colours read as paint, not flat plastic, even in the Compatibility renderer.
+	_paint.metallic = 0.55
+	_paint.roughness = 0.28
+	_paint.metallic_specular = 0.55
+	_paint.rim_enabled = true
+	_paint.rim = 0.28
+	_paint.rim_tint = 0.45
+	# Grey panel shading multiplies with the paint colour, so every garage colour
+	# keeps its identity while the roof, sides and sill get depth and a trim line.
+	_paint.albedo_texture = TEX.car_panels()
+	_paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 	# Chassis.
 	_body_mesh = MeshInstance3D.new()
@@ -121,11 +134,39 @@ func _build_body() -> void:
 		light.position = Vector3(side * 0.62, 0.05, -2.08)
 		add_child(light)
 
+	# Two rear lamps. They glow dim red, go bright red on BRAKE, and turn white
+	# when the car reverses, so the driver always sees what the car is doing.
+	for side in [-1.0, 1.0]:
+		var lamp := MeshInstance3D.new()
+		var lamp_mesh := BoxMesh.new()
+		lamp_mesh.size = Vector3(0.52, 0.18, 0.08)
+		lamp.mesh = lamp_mesh
+		var lamp_mat := StandardMaterial3D.new()
+		lamp_mat.albedo_color = Color(0.45, 0.06, 0.05)
+		lamp_mat.roughness = 0.35
+		lamp_mat.emission_enabled = true
+		lamp_mat.emission = Color(1.0, 0.12, 0.08)
+		lamp_mat.emission_energy_multiplier = 0.45
+		lamp.material_override = lamp_mat
+		lamp.position = Vector3(side * 0.62, 0.10, 2.12)
+		add_child(lamp)
+		_brake_materials.append(lamp_mat)
+
 
 func _build_wheels() -> void:
 	var tyre := StandardMaterial3D.new()
-	tyre.albedo_color = Color(0.06, 0.06, 0.07)
+	# Dark rubber with a tread texture. The texture is small and shared by all
+	# four wheels.
+	tyre.albedo_color = Color(0.10, 0.10, 0.11)
+	tyre.albedo_texture = TEX.tyre()
 	tyre.roughness = 0.9
+
+	# Light metal rim with a five-spoke texture on the cylinder caps.
+	var rim_material := StandardMaterial3D.new()
+	rim_material.albedo_color = Color(0.85, 0.87, 0.90)
+	rim_material.albedo_texture = TEX.rim()
+	rim_material.metallic = 0.85
+	rim_material.roughness = 0.3
 
 	var positions := [
 		Vector3(-0.95, -0.35, -1.35),  # front left
@@ -154,33 +195,56 @@ func _build_wheels() -> void:
 		cylinder.top_radius = WHEEL_RADIUS
 		cylinder.bottom_radius = WHEEL_RADIUS
 		cylinder.height = 0.28
-		cylinder.radial_segments = 12
+		cylinder.radial_segments = 16
 		wheel.mesh = cylinder
 		wheel.material_override = tyre
 		wheel.rotation.z = PI * 0.5  # lay the cylinder on its side
 		spin_node.add_child(wheel)
 
+		# Rim disc, slightly wider than the tyre so the spokes show on both sides.
+		var rim := MeshInstance3D.new()
+		var rim_mesh := CylinderMesh.new()
+		rim_mesh.top_radius = 0.26
+		rim_mesh.bottom_radius = 0.26
+		rim_mesh.height = 0.30
+		rim_mesh.radial_segments = 16
+		rim.mesh = rim_mesh
+		rim.material_override = rim_material
+		rim.rotation.z = PI * 0.5
+		spin_node.add_child(rim)
+
 		# Tyre smoke, rear wheels only.
 		if not is_front:
 			var smoke := CPUParticles3D.new()
 			smoke.emitting = false
-			smoke.amount = 10
-			smoke.lifetime = 0.6
+			smoke.amount = 14
+			smoke.lifetime = 0.8
 			smoke.local_coords = false
 			smoke.direction = Vector3.UP
-			smoke.spread = 35.0
-			smoke.initial_velocity_min = 0.5
-			smoke.initial_velocity_max = 1.6
-			smoke.gravity = Vector3(0.0, 0.4, 0.0)
-			smoke.scale_amount_min = 0.4
-			smoke.scale_amount_max = 1.1
+			smoke.spread = 40.0
+			smoke.initial_velocity_min = 0.6
+			smoke.initial_velocity_max = 2.2
+			smoke.gravity = Vector3(0.0, 0.5, 0.0)
+			smoke.scale_amount_min = 0.5
+			smoke.scale_amount_max = 1.4
+			# Puffs grow as they age and fade out, so a drift leaves a soft cloud.
+			var grow := Curve.new()
+			grow.add_point(Vector2(0.0, 0.6))
+			grow.add_point(Vector2(0.5, 1.2))
+			grow.add_point(Vector2(1.0, 2.0))
+			smoke.scale_amount_curve = grow
+			var fade := Gradient.new()
+			fade.set_color(0, Color(0.94, 0.94, 0.96, 0.45))
+			fade.set_color(1, Color(0.78, 0.80, 0.84, 0.0))
+			smoke.color_ramp = fade
 
 			var particle_mesh := QuadMesh.new()
-			particle_mesh.size = Vector2(0.7, 0.7)
+			particle_mesh.size = Vector2(0.8, 0.8)
 			var smoke_mat := StandardMaterial3D.new()
 			smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			smoke_mat.albedo_color = Color(0.85, 0.85, 0.85, 0.35)
+			smoke_mat.albedo_color = Color(0.92, 0.92, 0.94, 0.40)
+			smoke_mat.albedo_texture = TEX.smoke()
 			smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 			particle_mesh.material = smoke_mat
 			smoke.mesh = particle_mesh
@@ -340,11 +404,35 @@ func _physics_process(delta: float) -> void:
 	for smoke in _smoke:
 		smoke.emitting = smoking and _grounded
 
+	_update_lamps(rolling)
+
 	# Manual reset (R) and a safety net if the car leaves the arena.
 	if Input.is_physical_key_pressed(KEY_R):
 		respawn()
 	if global_position.y < -12.0:
 		respawn()
+
+
+## Rear lamp feedback: red on brake or handbrake, white on reverse, dim otherwise.
+func _update_lamps(forward_speed: float) -> void:
+	var braking := controls_enabled and (Controls.brake > 0.0 or Controls.handbrake)
+	var reversing := braking and forward_speed < -0.3
+	for material in _brake_materials:
+		var mat := material as StandardMaterial3D
+		if mat == null:
+			continue
+		if reversing:
+			mat.emission = Color(0.95, 0.96, 1.0)
+			mat.emission_energy_multiplier = 2.2
+			mat.albedo_color = Color(0.85, 0.86, 0.90)
+		elif braking and forward_speed >= 0.2:
+			mat.emission = Color(1.0, 0.10, 0.06)
+			mat.emission_energy_multiplier = 2.1
+			mat.albedo_color = Color(0.55, 0.05, 0.04)
+		else:
+			mat.emission = Color(1.0, 0.12, 0.08)
+			mat.emission_energy_multiplier = 0.45
+			mat.albedo_color = Color(0.45, 0.06, 0.05)
 
 
 func respawn() -> void:
