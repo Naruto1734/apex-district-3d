@@ -367,6 +367,14 @@ func _on_graphics_pressed(index: int) -> void:
 
 
 func _on_apply_code() -> void:
+	# The developer code works in this field too, so a wrong field is not an error.
+	if not Settings.developer_unlocked and Codes.is_developer_code(_code_input.text):
+		Settings.unlock_developer()
+		_code_input.text = ""
+		_code_feedback.text = "Developer code accepted."
+		_refresh_options()
+		_show_developer()
+		return
 	var result := Codes.redeem(_code_input.text)
 	_code_feedback.text = String(result.message)
 	if bool(result.ok):
@@ -387,7 +395,7 @@ func _on_unlock_developer() -> void:
 		_refresh_options()
 		_show_developer()
 	else:
-		_dev_feedback.text = "Wrong developer code."
+		_dev_feedback.text = "Wrong developer code. Check every character."
 
 
 func _on_dev_cash() -> void:

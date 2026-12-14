@@ -14,9 +14,17 @@ const PLAYER_CODES := {
 }
 
 
+## Clean a typed code: no spaces, tabs, line breaks or dashes.
+func _clean(raw_code: String) -> String:
+	var text := raw_code.to_upper()
+	for junk in [" ", "\t", "\n", "\r", "-", "_"]:
+		text = text.replace(junk, "")
+	return text
+
+
 ## Try to use a player code. Returns {ok, message}.
 func redeem(raw_code: String) -> Dictionary:
-	var code := raw_code.strip_edges().to_upper()
+	var code := _clean(raw_code)
 	if code == "":
 		return {"ok": false, "message": "Type a code first."}
 	if not PLAYER_CODES.has(code):
@@ -29,6 +37,6 @@ func redeem(raw_code: String) -> Dictionary:
 	return {"ok": true, "message": "Code accepted.  %s" % String(entry.text)}
 
 
-## Check the developer code. It is case sensitive and must match exactly.
+## Check the developer code. Spaces and dashes are ignored.
 func is_developer_code(raw_code: String) -> bool:
-	return raw_code.strip_edges() == DEVELOPER_CODE
+	return _clean(raw_code) == DEVELOPER_CODE
