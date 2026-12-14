@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.2** (shown on the HUD and in the garage panel).
+Current build: **Alpha 1.3** (shown on the HUD and in the garage panel).
 
 ## Install the APK on a phone
 
@@ -151,6 +151,17 @@ light for mid-range phones. The road, kerbs, lot, arena floor, car body panels
 and wheels use these textures with UVs that repeat a small image. To expand: add
 cars to `GameState.cars`, add zones to `World.gd` and copy the two challenge
 scripts.
+
+## Alpha 1.3 code entry fix
+
+Alpha 1.3 keeps every system of Alpha 1.2 and makes the developer code easier
+to type on a phone:
+
+- Spaces and dashes in the code are ignored.
+- Lower case letters are accepted.
+- The developer code also works in the normal **CODE** field, so a wrong field
+  no longer gives an error.
+- A wrong code now shows a short hint instead of only "wrong code".
 
 ## Alpha 1.2 visual pass
 
