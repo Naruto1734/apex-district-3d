@@ -133,6 +133,67 @@ static func car_panels() -> ImageTexture:
 	return _cache["panels"]
 
 
+## Car glass: dark tint with a soft diagonal sky reflection and a dark frame.
+static func car_glass() -> ImageTexture:
+	if _cache.has("glass"):
+		return _cache["glass"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var t := float(x + y) / float(size * 2)
+			var shade := 0.42 + 0.20 * t
+			var band := absf(t - 0.38)
+			if band < 0.10:
+				shade += 0.36 * (1.0 - band / 0.10)
+			if x < 3 or y < 3 or x >= size - 3 or y >= size - 3:
+				shade = 0.16
+			image.set_pixel(x, y, Color(shade * 0.78, shade * 0.90, shade))
+	_cache["glass"] = _finish(image)
+	return _cache["glass"]
+
+
+## Curtain-wall facade: wide glass panes with thin mullions, for tall towers.
+static func facade_glass() -> ImageTexture:
+	if _cache.has("facade_glass"):
+		return _cache["facade_glass"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.72, 0.76, 0.82))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4412
+	var cell := size / 4
+	for row in 4:
+		for col in 4:
+			var x := col * cell + 2
+			var y := row * cell + 2
+			var w := cell - 4
+			var h := cell - 4
+			var tint := Color(0.34, 0.46, 0.62).lerp(Color(0.52, 0.64, 0.78), rng.randf())
+			image.fill_rect(Rect2i(x, y, w, h), tint)
+			image.fill_rect(Rect2i(x, y, w, maxi(h / 5, 1)), tint.lightened(0.22))
+	_cache["facade_glass"] = _finish(image)
+	return _cache["facade_glass"]
+
+
+## Grey gravel roof with tar seams, for building roof caps.
+static func building_roof() -> ImageTexture:
+	if _cache.has("roof"):
+		return _cache["roof"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8821
+	for y in size:
+		for x in size:
+			var value := rng.randf_range(0.66, 0.90)
+			if x % 16 == 0 or y % 16 == 0:
+				value *= 0.72
+			image.set_pixel(x, y, Color(value, value, value * 1.04))
+	_cache["roof"] = _finish(image)
+	return _cache["roof"]
+
+
 ## Soft smoke puff: white with a round alpha falloff, so drift smoke is a soft
 ## cloud instead of a square card.
 static func smoke() -> ImageTexture:

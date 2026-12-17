@@ -50,8 +50,8 @@ func _process(delta: float) -> void:
 
 	if _debug_label.visible and game != null and game.car != null:
 		var pos: Vector3 = game.car.global_position
-		_debug_label.text = "DEBUG  %d FPS   X %.1f  Z %.1f   Y %.1f" % [
-			Engine.get_frames_per_second(), pos.x, pos.z, pos.y,
+		_debug_label.text = "DEBUG  %d FPS   X %.1f  Z %.1f   Y %.1f   NPC %d" % [
+			Engine.get_frames_per_second(), pos.x, pos.z, pos.y, game.get_active_npc_count(),
 		]
 
 
@@ -82,7 +82,7 @@ func _build_hud() -> void:
 	add_child(_quest_label)
 
 	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 1.3", 18, Color(0.62, 0.76, 0.92))
+	_version_label = _make_label("ALPHA 1.4", 18, Color(0.62, 0.76, 0.92))
 	_version_label.position = Vector2(26, 148)
 	add_child(_version_label)
 
@@ -171,7 +171,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.3", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.4", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)

@@ -8,10 +8,11 @@ signal music_changed
 signal graphics_changed
 
 const SAVE_PATH := "user://settings.json"
+const GRAPHICS_NAMES := ["LOW", "MID", "HIGH", "ULTRA"]
 
 var music_enabled := true
 var music_volume := 0.45   # 0..1
-var graphics := 1          # 0 = low, 1 = medium, 2 = high
+var graphics := 1          # 0 = LOW, 1 = MID, 2 = HIGH, 3 = ULTRA
 var claimed_codes: Array = []
 var developer_unlocked := false
 var debug_info := false
@@ -34,7 +35,7 @@ func set_music_volume(value: float) -> void:
 
 
 func set_graphics(preset: int) -> void:
-	graphics = clampi(preset, 0, 2)
+	graphics = clampi(preset, 0, 3)
 	save()
 	graphics_changed.emit()
 
@@ -89,7 +90,7 @@ func _load() -> void:
 
 	music_enabled = bool(parsed.get("music_enabled", true))
 	music_volume = clampf(float(parsed.get("music_volume", 0.45)), 0.0, 1.0)
-	graphics = clampi(int(parsed.get("graphics", 1)), 0, 2)
+	graphics = clampi(int(parsed.get("graphics", 1)), 0, 3)
 	developer_unlocked = bool(parsed.get("developer_unlocked", false))
 	debug_info = bool(parsed.get("debug_info", false))
 

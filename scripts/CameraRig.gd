@@ -2,6 +2,7 @@ extends Node3D
 ## Chase camera. Pulls back and up a little as the car goes faster.
 
 var target: Node3D
+var camera: Camera3D
 
 const BASE_DISTANCE := 7.0
 const MAX_PULL := 3.5       # extra distance at top speed
@@ -11,12 +12,18 @@ const LOOK_AHEAD := 4.0
 
 func _ready() -> void:
 	# The rig owns the camera, so the camera stays centred on the rig.
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera.fov = 70.0
 	camera.near = 0.5
 	camera.far = 300.0
 	camera.current = true
 	add_child(camera)
+
+
+## Graphics preset hook: how far the camera can see.
+func set_view_distance(far_distance: float) -> void:
+	if camera != null:
+		camera.far = clampf(far_distance, 120.0, 2500.0)
 
 
 func _physics_process(delta: float) -> void:

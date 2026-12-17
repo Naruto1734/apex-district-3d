@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.3** (shown on the HUD and in the garage panel).
+Current build: **Alpha 1.4** (shown on the HUD and in the garage panel).
 
 ## Install the APK on a phone
 
@@ -56,21 +56,33 @@ installs without signing needs a paid Apple Developer account ($99 / year).
 The touch pads scale with the screen and keep a clear gap between BRAKE and GAS.
 A held pad gets a brighter ring, so a missed touch is easy to see.
 
-## The lot
+## The world (2 km × 2 km)
 
-- Rounded road loop on a flat lot, 110 m × 110 m, with walls to keep the car in.
-- **Speed Trap** (right straight, blue gate posts): pass the first gate, then the
-  top speed between the gates pays cash — $500 at 70 km/h, $1,000 at 95 km/h,
-  $1,500 at 120 km/h.
-- **Drift Zone** (top-right corner, orange patch): slide with throttle or
+The map is 2000 m × 2000 m (from −1000 to +1000 on X and Z), with a low wall
+round the edge. It has four clear areas:
+
+- **City core** (centre): the rounded road loop, the Speed Trap and Drift Zone,
+  the Garage pad and **72 city buildings** with colliders.
+- **Speed Trap** (loop right straight, blue gate posts): pass the first gate,
+  then the top speed between the gates pays cash — $500 at 65 km/h, $1,000 at
+  90 km/h, $1,500 at 110 km/h.
+- **Drift Zone** (loop top-right corner, orange patch): slide with throttle or
   handbrake to build points. Leaving the zone converts points to cash (2 × points).
-- **Garage / Shop** (green pad in the middle): opens the buy and upgrade menu.
-- **Stunt Arena** (right side, orange markers): open space with three ramps and
-  crates. No walls, so you can enter and leave from any side.
-- **City blocks**: buildings around the outside, with colliders, so you can drive
-  between them.
-- **Coins**: gold coins on the road, in the arena and in the city. Each one pays
-  $25 and comes back after 6 seconds, so there is always something to collect.
+- **Garage / Shop** (green pad in the middle of the loop): opens the buy menu.
+- **Stunt Arena** (east of the loop, orange markers): open pad with three flush
+  ramps and crates. No walls, so you can enter and leave from any side.
+- **Highway** (north, at z = −320): a straight 4-lane road almost 1.9 km long,
+  with double yellow centre lines, lane dashes and kerbs. The **north avenue**
+  (x = +19) joins it to the loop.
+- **Drift Park** (south, at z = +650): a large open paved field with two painted
+  drift rings and edge markers. The **south avenue** (x = −19) joins it to the loop.
+- **NPC traffic**: AI cars drive on lanes round the city loop (both ways), along
+  the highway, on both avenues and round the drift park ring. They slow and stop
+  for the player or other cars, have collision, and spawn on a lane near the
+  player and despawn when far away. Their number follows the graphics preset.
+- **Coins**: 27 gold coins — on the loop, in the arena, in the city, on the
+  highway and in the drift park. Each one pays $25 and comes back after
+  6 seconds, so there is always something to collect.
 
 ## Pause menu, options and codes
 
@@ -81,8 +93,15 @@ the menus stay live. Resume, Reset Car and Options are in that menu.
 
 - **Music**: on/off and a volume slider. The game music is made in code (a short
   pad loop), so the project still has no audio file.
-- **Graphics**: Low, Medium or High. Low turns shadows, fog and coin light
-  columns off. High adds 2x smoothing (MSAA). Medium is the default.
+- **Graphics**: four presets that apply at once and save to `user://settings.json`:
+
+| Preset | Render scale | MSAA | Shadows | View (far) | Fog | Drift smoke | NPC cars |
+|---|---|---|---|---|---|---|---|
+| LOW | 0.65 | off | off | 180 m | tight | 4 puffs | 2 |
+| MID (default) | 0.80 | off | soft, 60 m | 320 m | medium | 14 puffs | 4 |
+| HIGH | 1.0 | 2x | 120 m | 650 m | light | 20 puffs | 7 |
+| ULTRA | 1.0 | 4x | 180 m | 1150 m | very light | 28 puffs | 10 |
+
 - **Codes**: a text field for player codes. Each code can be used once.
 
 Settings and claimed codes save to `user://settings.json`.
@@ -114,9 +133,19 @@ GAS moves the car and BRAKE stops it: a full stop takes under a second from
 70 km/h, and the car parks itself when you let go. Hold BRAKE for a moment on a
 stopped car to go into reverse.
 
-Cash starts at $2,000. Seven cars: Starter Sedan (free, AWD, planted), Drift
-Coupe ($4,000, RWD), Muscle GT ($6,000), Rally Hatch ($8,500), Street Tuner
-($12,000), Hyper Runner ($20,000) and Drift Legend ($30,000).
+Cash starts at $2,000. Seven real-name cars, each with its own handling and
+shape (body size, cabin, stripe, spoiler and rim colour):
+
+| Car | Price | Drive | Feel |
+|---|---|---|---|
+| Nissan Skyline GT-R R34 | free | AWD | planted starter |
+| Mazda RX-7 FD | $4,000 | RWD | light drift coupe |
+| Ford Mustang GT | $6,000 | RWD | long muscle car |
+| Subaru Impreza WRX STI | $8,500 | AWD | rally grip |
+| Toyota Supra MK4 | $12,000 | RWD | fast street tuner |
+| Porsche 911 Turbo | $20,000 | AWD | top speed |
+| Toyota Sprinter Trueno AE86 | $30,000 | RWD | drift legend |
+
 Upgrades: Engine Boost (top speed + accel) and Drift Tires (turn-in and grip),
 3 levels each. 3 paint colours. Cash, owned cars, upgrade levels and paint save
 to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District 3D`).
@@ -130,7 +159,8 @@ to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District
 | `scripts/Car.gd` | Arcade car: forces, grip/slide, steering, wheelspin, smoke, camera-relevant speed. |
 | `scripts/Controls.gd` | Autoload. Merges touch pads + keyboard into one input state. |
 | `scripts/GameState.gd` | Autoload. Cars, cash, upgrades, paint, save/load. Tuning numbers live here. |
-| `scripts/World.gd` | Lot, road loop, city buildings, stunt arena, coins and triggers. |
+| `scripts/World.gd` | 2 km map: ground, roads, highway, avenues, drift park, 72 buildings, stunt arena, coins and lanes. |
+| `scripts/Traffic.gd` | NPC traffic: fixed pool of cars on lane loops, spawn near / despawn far, stop for obstacles. |
 | `scripts/Coin.gd` | One coin pickup: cash, spin, respawn. |
 | `scripts/CoinField.gd` | Places every coin and pays for them. |
 | `scripts/Quests.gd` | Coin and drift quest list, rewards and progress. |
@@ -144,13 +174,31 @@ to `user://apex_save.json` (Windows: `%APPDATA%\Godot\app_userdata\Apex District
 | `scripts/Settings.gd` | Autoload. Music, graphics preset, claimed codes, developer unlock. |
 | `scripts/Music.gd` | Autoload. Code-made music loop. |
 | `scripts/Codes.gd` | Autoload. Player code list and the developer code check. |
-| `scripts/TextureLibrary.gd` | All textures, made in code at startup (64 or 128 px). |
+| `scripts/TextureLibrary.gd` | All textures, made in code at startup (64 or 128 px): asphalt, concrete, kerbs, arena, facades, roofs, glass, car panels, rims, tyres, smoke. |
 
 All art is primitive meshes and small code-made textures, so the build stays
 light for mid-range phones. The road, kerbs, lot, arena floor, car body panels
 and wheels use these textures with UVs that repeat a small image. To expand: add
 cars to `GameState.cars`, add zones to `World.gd` and copy the two challenge
 scripts.
+
+## Alpha 1.4 open-world update
+
+Alpha 1.4 keeps every system of Alpha 1.3 (flush ramps, developer code,
+coins, quests, save/load) and adds:
+
+- **2 km × 2 km map** with a city core, a 1.88 km highway, two avenues and a
+  large drift park.
+- **NPC traffic** with lane driving, collision, and distance-based spawning and
+  despawning. Low adds 2 cars, Mid 4, High 7, Ultra 10.
+- **Real car names** for all 7 cars, with own body, cabin, stripe, spoiler and
+  rim colour.
+- **More small textures**: glass cabin, glass tower facade, gravel roofs, and
+  each car keeps its panel shading, lights and wheel detail.
+- **Four graphics presets**: LOW, MID, HIGH and ULTRA with render scale, MSAA,
+  shadows, view distance, fog, smoke and NPC count.
+- **Developer code** still unlocks the Developer panel; player codes and
+  use count are unchanged.
 
 ## Alpha 1.3 fixes
 

@@ -20,13 +20,25 @@ var is_drifting := false
 var wheelspin := 0.0     # 0..1, rear wheel slip feedback
 
 const WHEEL_RADIUS := 0.40
+const BODY_Y := 0.30                # chassis lift so the wheels show below the body
 const REVERSE_HOLD_SECONDS := 0.45  # brake must be held this long before reverse
 const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 
 var _wheels: Array = []        # wheel spin nodes (all four)
 var _front_hubs: Array = []    # steering nodes (front only)
+var _hub_info: Array = []      # {hub, side, front}: moved when the car body changes
 var _smoke: Array = []
+var _smoke_amount := 14
 var _brake_materials: Array = []  # rear lamp materials, brightened on brake
+var _cabin: MeshInstance3D
+var _cabin_mesh: BoxMesh
+var _stripe: MeshInstance3D
+var _stripe_mesh: BoxMesh
+var _spoiler: MeshInstance3D
+var _spoiler_mesh: BoxMesh
+var _front_lamps: Array = []
+var _rear_lamps: Array = []
+var _rim_material: StandardMaterial3D
 
 const TEX = preload("res://scripts/TextureLibrary.gd")
 var _shape: CollisionShape3D
@@ -103,21 +115,23 @@ func _build_body() -> void:
 	chassis.size = Vector3(1.9, 0.75, 4.2)
 	_body_mesh.mesh = chassis
 	_body_mesh.material_override = _paint
-	_body_mesh.position.y = 0.05
+	_body_mesh.position.y = BODY_Y
 	add_child(_body_mesh)
 
-	# Cabin (simple box, dark glass colour).
-	var cabin := MeshInstance3D.new()
-	var cabin_mesh := BoxMesh.new()
-	cabin_mesh.size = Vector3(1.55, 0.55, 1.9)
-	cabin.mesh = cabin_mesh
+	# Cabin with a glass texture: tint, sky reflection and a dark frame.
+	_cabin = MeshInstance3D.new()
+	_cabin_mesh = BoxMesh.new()
+	_cabin_mesh.size = Vector3(1.55, 0.55, 1.9)
+	_cabin.mesh = _cabin_mesh
 	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.12, 0.14, 0.18)
-	glass.metallic = 0.6
-	glass.roughness = 0.15
-	cabin.material_override = glass
-	cabin.position = Vector3(0.0, 0.62, -0.15)
-	add_child(cabin)
+	glass.albedo_color = Color(0.72, 0.80, 0.92)
+	glass.albedo_texture = TEX.car_glass()
+	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	glass.metallic = 0.5
+	glass.roughness = 0.12
+	_cabin.material_override = glass
+	_cabin.position = Vector3(0.0, 0.62, -0.15)
+	add_child(_cabin)
 
 	# Two front headlights, only for orientation while driving.
 	for side in [-1.0, 1.0]:
@@ -133,6 +147,7 @@ func _build_body() -> void:
 		light.material_override = glow
 		light.position = Vector3(side * 0.62, 0.05, -2.08)
 		add_child(light)
+		_front_lamps.append({"node": light, "side": side})
 
 	# Two rear lamps. They glow dim red, go bright red on BRAKE, and turn white
 	# when the car reverses, so the driver always sees what the car is doing.
@@ -151,6 +166,31 @@ func _build_body() -> void:
 		lamp.position = Vector3(side * 0.62, 0.10, 2.12)
 		add_child(lamp)
 		_brake_materials.append(lamp_mat)
+		_rear_lamps.append({"node": lamp, "side": side})
+
+	# Racing stripe along the hood and trunk. The colour comes from the car.
+	_stripe = MeshInstance3D.new()
+	_stripe_mesh = BoxMesh.new()
+	_stripe_mesh.size = Vector3(0.34, 0.02, 4.2)
+	_stripe.mesh = _stripe_mesh
+	var stripe_mat := StandardMaterial3D.new()
+	stripe_mat.roughness = 0.35
+	stripe_mat.metallic = 0.3
+	_stripe.material_override = stripe_mat
+	_stripe.position = Vector3(0.0, 0.44, 0.0)
+	add_child(_stripe)
+
+	# Low lip spoiler on the trunk, shown only on cars that have one.
+	_spoiler = MeshInstance3D.new()
+	_spoiler_mesh = BoxMesh.new()
+	_spoiler_mesh.size = Vector3(1.6, 0.10, 0.36)
+	_spoiler.mesh = _spoiler_mesh
+	var spoiler_mat := StandardMaterial3D.new()
+	spoiler_mat.albedo_color = Color(0.09, 0.09, 0.11)
+	spoiler_mat.roughness = 0.45
+	_spoiler.material_override = spoiler_mat
+	_spoiler.position = Vector3(0.0, 0.95, 1.9)
+	add_child(_spoiler)
 
 
 func _build_wheels() -> void:
@@ -162,21 +202,22 @@ func _build_wheels() -> void:
 	tyre.roughness = 0.9
 
 	# Light metal rim with a five-spoke texture on the cylinder caps.
-	var rim_material := StandardMaterial3D.new()
-	rim_material.albedo_color = Color(0.85, 0.87, 0.90)
-	rim_material.albedo_texture = TEX.rim()
-	rim_material.metallic = 0.85
-	rim_material.roughness = 0.3
+	_rim_material = StandardMaterial3D.new()
+	_rim_material.albedo_color = Color(0.85, 0.87, 0.90)
+	_rim_material.albedo_texture = TEX.rim()
+	_rim_material.metallic = 0.85
+	_rim_material.roughness = 0.3
 
 	var positions := [
-		Vector3(-0.95, -0.35, -1.35),  # front left
-		Vector3(0.95, -0.35, -1.35),   # front right
-		Vector3(-0.95, -0.35, 1.38),   # rear left
-		Vector3(0.95, -0.35, 1.38),    # rear right
+		Vector3(-0.95, 0.0, -1.35),  # front left
+		Vector3(0.95, 0.0, -1.35),   # front right
+		Vector3(-0.95, 0.0, 1.38),   # rear left
+		Vector3(0.95, 0.0, 1.38),    # rear right
 	]
 
 	for i in positions.size():
 		var is_front: bool = i < 2
+		var side: float = -1.0 if i == 0 or i == 2 else 1.0
 
 		# Steering node (front wheels only).
 		var hub := Node3D.new()
@@ -184,6 +225,7 @@ func _build_wheels() -> void:
 		add_child(hub)
 		if is_front:
 			_front_hubs.append(hub)
+		_hub_info.append({"hub": hub, "side": side, "front": is_front})
 
 		# Spin node.
 		var spin_node := Node3D.new()
@@ -209,7 +251,7 @@ func _build_wheels() -> void:
 		rim_mesh.height = 0.30
 		rim_mesh.radial_segments = 16
 		rim.mesh = rim_mesh
-		rim.material_override = rim_material
+		rim.material_override = _rim_material
 		rim.rotation.z = PI * 0.5
 		spin_node.add_child(rim)
 
@@ -257,13 +299,61 @@ func _build_wheels() -> void:
 ## Re-read cash upgrades and paint. Called when the garage changes something.
 func apply_state() -> void:
 	stats = GameState.get_stats()
+	var size: Vector3 = stats.body_size
 	if _shape != null and _shape.shape is BoxShape3D:
-		_shape.shape.size = Vector3(stats.body_size.x, 0.8, stats.body_size.z)
+		_shape.shape.size = Vector3(size.x, 0.8, size.z)
 	if _body_mesh != null:
 		_body_mesh.material_override.albedo_color = stats.color
 		var mesh := _body_mesh.mesh as BoxMesh
 		if mesh != null:
-			mesh.size = Vector3(stats.body_size.x, 0.75, stats.body_size.z)
+			mesh.size = Vector3(size.x, size.y, size.z)
+		_body_mesh.position.y = BODY_Y
+	var top: float = BODY_Y + size.y * 0.5
+
+	# Cabin shape and position give each car its own silhouette.
+	var cabin_size: Vector3 = stats.get("cabin_size", Vector3(1.55, 0.55, 1.9))
+	if _cabin_mesh != null:
+		_cabin_mesh.size = cabin_size
+		_cabin.position = Vector3(0.0, top + cabin_size.y * 0.5 - 0.06, float(stats.get("cabin_z", -0.15)))
+
+	if _stripe_mesh != null:
+		_stripe_mesh.size = Vector3(maxf(0.28, size.x * 0.17), 0.02, size.z - 0.10)
+		_stripe.position = Vector3(0.0, top + 0.008, 0.0)
+		var stripe_mat := _stripe.material_override as StandardMaterial3D
+		if stripe_mat != null:
+			stripe_mat.albedo_color = stats.get("stripe", Color(0.95, 0.95, 0.97))
+
+	if _spoiler != null:
+		_spoiler.visible = bool(stats.get("spoiler", false))
+		_spoiler_mesh.size = Vector3(size.x * 0.86, 0.10, 0.36)
+		_spoiler.position = Vector3(0.0, top + 0.06, size.z * 0.5 - 0.22)
+
+	for info in _front_lamps:
+		var node: MeshInstance3D = info.node
+		node.position = Vector3(float(info.side) * (size.x * 0.5 - 0.30), top - 0.24, -(size.z * 0.5 + 0.01))
+	for info in _rear_lamps:
+		var node: MeshInstance3D = info.node
+		node.position = Vector3(float(info.side) * (size.x * 0.5 - 0.32), top - 0.22, size.z * 0.5 + 0.01)
+
+	for info in _hub_info:
+		var hub: Node3D = info.hub
+		var x: float = float(info.side) * (size.x * 0.5 - 0.03)
+		var z: float = -(size.z * 0.5 - 0.72) if bool(info.front) else (size.z * 0.5 - 0.72)
+		hub.position = Vector3(x, 0.0, z)
+
+	if _rim_material != null:
+		_rim_material.albedo_color = stats.get("rim", Color(0.85, 0.87, 0.90))
+
+
+## Graphics preset hook: fewer smoke puffs on low settings (0 turns smoke off).
+func set_smoke_quality(amount: int) -> void:
+	_smoke_amount = maxi(amount, 0)
+	for smoke in _smoke:
+		var particles := smoke as CPUParticles3D
+		if particles != null:
+			particles.amount = maxi(_smoke_amount, 1)
+			if _smoke_amount <= 0:
+				particles.emitting = false
 
 
 # ---------------------------------------------------------------- physics ---
@@ -400,7 +490,7 @@ func _physics_process(delta: float) -> void:
 	for hub in _front_hubs:
 		hub.rotation.y = _steer_angle
 
-	var smoking: bool = wheelspin > 0.35 or slip_speed > 4.0
+	var smoking: bool = _smoke_amount > 0 and (wheelspin > 0.35 or slip_speed > 4.0)
 	for smoke in _smoke:
 		smoke.emitting = smoking and _grounded
 

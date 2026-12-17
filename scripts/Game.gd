@@ -8,11 +8,22 @@ var camera_rig: Node3D
 var hud: CanvasLayer
 var coin_field: Node3D
 var quests: Node
+var traffic: Node3D
 var pause_menu = null
 
 var environment: Environment
 var sun: DirectionalLight3D
 var fill_light: DirectionalLight3D
+
+# Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
+# scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x,
+# far = camera view distance, fog = fog density, smoke = drift puffs.
+const GRAPHICS_PRESETS := [
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 180.0, "fog": 0.0074, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.0, "far": 320.0, "fog": 0.0044, "smoke": 14, "beams": true, "fill": true, "ambient": 0.24},
+	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 120.0, "shadow_blur": 1.2, "far": 650.0, "fog": 0.0027, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 190.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28},
+]
 
 
 func _ready() -> void:
@@ -23,6 +34,7 @@ func _ready() -> void:
 	add_child(world)
 
 	_spawn_car()
+	_build_traffic()
 	_build_camera()
 	_build_hud()
 	_build_pause_menu()
@@ -103,6 +115,20 @@ func _spawn_car() -> void:
 	world.speed_trap.car = car
 	world.drift_zone.car = car
 	world.garage_pad.car = car
+
+
+func _build_traffic() -> void:
+	traffic = preload("res://scripts/Traffic.gd").new()
+	traffic.player = car
+	traffic.lanes = world.traffic_lanes()
+	add_child(traffic)
+
+
+## Number of NPC cars driving right now. Shown in the debug info line.
+func get_active_npc_count() -> int:
+	if traffic != null and traffic.has_method("active_count"):
+		return int(traffic.active_count())
+	return 0
 
 
 func _build_camera() -> void:
@@ -238,25 +264,36 @@ func apply_debug_info() -> void:
 		hud.set_debug_visible(Settings.debug_info)
 
 
-## Quality preset from Options. Low drops shadows and fog, High adds 2x MSAA.
+## Quality preset from Options: LOW, MID, HIGH or ULTRA. Applies at once.
 func _apply_graphics() -> void:
-	var preset := int(Settings.graphics)
+	var preset := clampi(int(Settings.graphics), 0, GRAPHICS_PRESETS.size() - 1)
+	var quality: Dictionary = GRAPHICS_PRESETS[preset]
 	if sun != null:
-		sun.shadow_enabled = preset >= 1
-		sun.directional_shadow_max_distance = 70.0 + preset * 30.0
-		sun.shadow_blur = 0.8 + preset * 0.6
+		sun.shadow_enabled = bool(quality.shadows)
+		if bool(quality.shadows):
+			sun.directional_shadow_max_distance = float(quality.shadow_distance)
+			sun.shadow_blur = float(quality.shadow_blur)
 	if fill_light != null:
-		fill_light.visible = preset >= 1
+		fill_light.visible = bool(quality.fill)
 	if environment != null:
-		environment.fog_enabled = preset >= 1
-		environment.fog_density = 0.0026 + preset * 0.0007
-		environment.adjustment_enabled = preset >= 1
-		environment.ambient_light_energy = 0.16 + preset * 0.04
+		# Fog stays on for every preset; LOW just uses a tight fog that hides
+		# the far world and saves fill rate.
+		environment.fog_enabled = true
+		environment.fog_density = float(quality.fog)
+		environment.adjustment_enabled = bool(quality.fill)
+		environment.ambient_light_energy = float(quality.ambient)
 	var viewport := get_viewport()
 	if viewport != null:
-		viewport.msaa_3d = Viewport.MSAA_2X if preset >= 2 else Viewport.MSAA_DISABLED
+		viewport.scaling_3d_scale = float(quality.scale)
+		viewport.msaa_3d = int(quality.msaa)
+	if camera_rig != null and camera_rig.has_method("set_view_distance"):
+		camera_rig.set_view_distance(float(quality.far))
 	if coin_field != null:
-		coin_field.set_beams_visible(preset >= 1)
+		coin_field.set_beams_visible(bool(quality.beams))
+	if car != null and car.has_method("set_smoke_quality"):
+		car.set_smoke_quality(int(quality.smoke))
+	if traffic != null and traffic.has_method("set_quality"):
+		traffic.set_quality(preset)
 
 
 func _money(value: int) -> String:

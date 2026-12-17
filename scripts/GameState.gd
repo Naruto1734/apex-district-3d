@@ -21,11 +21,13 @@ var paint_colors: Array = [
 ]
 
 
-# Seven vehicles. Values are arcade numbers, not real physics.
+# Seven real-name cars. Values are arcade numbers, not real physics.
 # Index 0 is the free starter car; the others are bought in the garage.
+# Visual keys (cabin_size, cabin_z, stripe, spoiler, rim) give each car its own
+# shape. Paint colours and upgrades still apply on top of them.
 var cars: Array = [
 	{
-		"name": "Starter Sedan",
+		"name": "Nissan Skyline GT-R R34",
 		"price": 1500,
 		"drivetrain": "AWD",   # AWD = planted; RWD = slides under power
 		"accel": 13.0,          # forward acceleration in m/s^2
@@ -34,11 +36,16 @@ var cars: Array = [
 		"turn_rate": 2.10,      # rad/s
 		"grip": 13.0,           # lateral grip (higher = less slide)
 		"drift_grip": 2.6,      # lateral grip while the handbrake is held
-		"body_size": Vector3(1.90, 0.95, 4.30),
+		"body_size": Vector3(1.90, 0.90, 4.35),
+		"cabin_size": Vector3(1.50, 0.54, 1.90),
+		"cabin_z": -0.10,
+		"stripe": Color(0.92, 0.94, 0.98),
+		"spoiler": true,
+		"rim": Color(0.72, 0.74, 0.80),
 		"color": Color(0.72, 0.76, 0.82),
 	},
 	{
-		"name": "Drift Coupe",
+		"name": "Mazda RX-7 FD",
 		"price": 4000,
 		"drivetrain": "RWD",
 		"accel": 17.0,
@@ -48,10 +55,15 @@ var cars: Array = [
 		"grip": 11.0,
 		"drift_grip": 1.6,
 		"body_size": Vector3(1.95, 0.80, 4.00),
+		"cabin_size": Vector3(1.45, 0.50, 1.70),
+		"cabin_z": -0.05,
+		"stripe": Color(0.10, 0.10, 0.12),
+		"spoiler": true,
+		"rim": Color(0.86, 0.87, 0.90),
 		"color": Color(0.96, 0.44, 0.12),
 	},
 	{
-		"name": "Muscle GT",
+		"name": "Ford Mustang GT",
 		"price": 6000,
 		"drivetrain": "RWD",
 		"accel": 19.0,
@@ -60,11 +72,16 @@ var cars: Array = [
 		"turn_rate": 2.35,
 		"grip": 12.5,
 		"drift_grip": 1.9,
-		"body_size": Vector3(2.00, 0.85, 4.40),
+		"body_size": Vector3(2.00, 0.86, 4.55),
+		"cabin_size": Vector3(1.50, 0.52, 1.70),
+		"cabin_z": 0.28,
+		"stripe": Color(0.96, 0.96, 0.96),
+		"spoiler": false,
+		"rim": Color(0.20, 0.20, 0.22),
 		"color": Color(0.18, 0.26, 0.55),
 	},
 	{
-		"name": "Rally Hatch",
+		"name": "Subaru Impreza WRX STI",
 		"price": 8500,
 		"drivetrain": "AWD",
 		"accel": 18.5,
@@ -73,11 +90,16 @@ var cars: Array = [
 		"turn_rate": 2.70,
 		"grip": 14.5,
 		"drift_grip": 2.4,
-		"body_size": Vector3(1.85, 0.90, 3.90),
+		"body_size": Vector3(1.85, 0.92, 4.05),
+		"cabin_size": Vector3(1.55, 0.58, 2.10),
+		"cabin_z": -0.12,
+		"stripe": Color(0.10, 0.28, 0.75),
+		"spoiler": true,
+		"rim": Color(0.86, 0.72, 0.20),
 		"color": Color(0.90, 0.93, 0.90),
 	},
 	{
-		"name": "Street Tuner",
+		"name": "Toyota Supra MK4",
 		"price": 12000,
 		"drivetrain": "RWD",
 		"accel": 21.0,
@@ -86,11 +108,16 @@ var cars: Array = [
 		"turn_rate": 2.65,
 		"grip": 10.5,
 		"drift_grip": 1.4,
-		"body_size": Vector3(1.95, 0.78, 4.10),
+		"body_size": Vector3(1.95, 0.78, 4.25),
+		"cabin_size": Vector3(1.42, 0.52, 1.65),
+		"cabin_z": -0.05,
+		"stripe": Color(0.06, 0.06, 0.07),
+		"spoiler": true,
+		"rim": Color(0.76, 0.77, 0.81),
 		"color": Color(0.55, 0.25, 0.75),
 	},
 	{
-		"name": "Hyper Runner",
+		"name": "Porsche 911 Turbo",
 		"price": 20000,
 		"drivetrain": "AWD",
 		"accel": 24.0,
@@ -99,11 +126,16 @@ var cars: Array = [
 		"turn_rate": 2.55,
 		"grip": 15.0,
 		"drift_grip": 2.2,
-		"body_size": Vector3(2.05, 0.72, 4.50),
+		"body_size": Vector3(2.05, 0.74, 4.40),
+		"cabin_size": Vector3(1.40, 0.50, 1.85),
+		"cabin_z": 0.10,
+		"stripe": Color(0.95, 0.80, 0.20),
+		"spoiler": true,
+		"rim": Color(0.90, 0.90, 0.92),
 		"color": Color(0.15, 0.75, 0.78),
 	},
 	{
-		"name": "Drift Legend",
+		"name": "Toyota Sprinter Trueno AE86",
 		"price": 30000,
 		"drivetrain": "RWD",
 		"accel": 23.0,
@@ -112,7 +144,12 @@ var cars: Array = [
 		"turn_rate": 2.85,
 		"grip": 9.5,
 		"drift_grip": 1.2,
-		"body_size": Vector3(2.00, 0.75, 4.30),
+		"body_size": Vector3(2.00, 0.76, 4.30),
+		"cabin_size": Vector3(1.45, 0.54, 1.95),
+		"cabin_z": 0.05,
+		"stripe": Color(0.08, 0.08, 0.09),
+		"spoiler": false,
+		"rim": Color(0.80, 0.80, 0.82),
 		"color": Color(1.00, 0.72, 0.15),
 	},
 ]

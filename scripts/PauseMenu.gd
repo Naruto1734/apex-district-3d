@@ -154,7 +154,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 1.2", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 1.4", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
@@ -198,7 +198,7 @@ func _build_options_panel() -> void:
 	var graphics_row := HBoxContainer.new()
 	graphics_row.add_theme_constant_override("separation", 10)
 	column.add_child(graphics_row)
-	var presets := ["LOW", "MEDIUM", "HIGH"]
+	var presets := ["LOW", "MID", "HIGH", "ULTRA"]
 	for index in presets.size():
 		var button := Button.new()
 		button.text = presets[index]
@@ -320,11 +320,17 @@ func _refresh_options() -> void:
 	_volume_slider.set_value_no_signal(Settings.music_volume * 100.0)
 	_volume_label.text = "Volume  %d%%" % int(Settings.music_volume * 100.0)
 
-	var names := ["Low", "Medium", "High"]
+	var names := ["Low", "Mid", "High", "Ultra"]
+	var notes := [
+		"0.65 render scale, no MSAA, no shadows, short view, light smoke, 2 NPC cars.",
+		"0.80 render scale, no MSAA, soft short shadows, medium view, 4 NPC cars.",
+		"Full render scale, MSAA 2x, wider shadows, long view, 7 NPC cars.",
+		"Full render scale, MSAA 4x, long sharp shadows, far view, 10 NPC cars.",
+	]
 	for index in _graphics_buttons.size():
 		var button: Button = _graphics_buttons[index]
 		button.text = names[index].to_upper() if index == Settings.graphics else names[index]
-	_graphics_label.text = "Now: %s.  Low turns shadows and fog off.  High adds 2x smoothing." % names[Settings.graphics]
+	_graphics_label.text = "Now: %s.  %s" % [names[Settings.graphics], notes[Settings.graphics]]
 
 	_dev_open_button.visible = Settings.developer_unlocked
 	_dev_input.editable = not Settings.developer_unlocked

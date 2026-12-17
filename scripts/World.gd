@@ -1,20 +1,38 @@
 extends Node3D
-## Builds the whole test arena from primitives, so the project has no binary art.
+## Builds the whole open world from primitives, so the project has no binary art.
 ##
-## Layout: one rounded-rectangle road loop on a flat asphalt lot.
-##   - right straight  -> Speed Trap gates
-##   - top-right corner -> Drift Zone
-##   - inside the loop  -> Garage / Shop pad
+## Map: 2 km x 2 km (MAP_HALF = 1000 m each side), with four clear areas:
+##   - City core (centre): road loop, Speed Trap, Drift Zone, Garage pad and
+##     72 city buildings.
+##   - Stunt Arena: open pad with three flush ramps and crates, east of the loop.
+##   - Highway: 1.88 km straight motorway at z = -320, joined to the loop by the
+##     north avenue.
+##   - Drift Park: open paved field with painted drift rings at z = +650, joined
+##     to the loop by the south avenue.
 ##
-## Road geometry is visual only. The flat ground collider under it handles physics.
+## Road surfaces are visual only. The flat ground collider under them handles
+## physics, and the stunt ramps have their own convex colliders.
 
-const LOOP_HX := 34.0    # centreline half size on X
+const MAP_HALF := 1000.0  # 2 km x 2 km map, from -1000 to +1000 on X and Z
+
+const LOOP_HX := 34.0     # centreline half size on X
 const LOOP_HZ := 44.0     # centreline half size on Z
 const CORNER_R := 14.0    # corner radius
 const ROAD_W := 13.0      # road width
-const ARENA_HALF := 110.0 # outer wall distance
+const AVE_W := 13.0       # avenue width
 
-# Open stunt arena on the right side of the lot, outside the road loop.
+# Highway: long straight road across the north side of the map.
+const HIGHWAY_Z := -320.0
+const HIGHWAY_HALF_W := 13.0
+const HIGHWAY_HALF_LEN := 940.0
+const NORTH_AVE_X := 19.0
+const SOUTH_AVE_X := -19.0
+
+# Drift park: large open paved field on the south side of the map.
+const DRIFT_PARK_CENTER := Vector2(-50.0, 650.0)
+const DRIFT_PARK_HALF := Vector2(210.0, 180.0)
+
+# Open stunt arena on the right side of the loop.
 const STUNT_CENTER := Vector3(78.0, 0.0, 0.0)
 const STUNT_HALF := Vector3(23.0, 0.0, 34.0)
 
@@ -29,14 +47,18 @@ var car = null
 var car_spawn := Vector3(LOOP_HX, 1.4, -26.0)
 var car_heading := PI
 
-# One small window pattern, made once and shared by all city buildings.
+# Small shared window patterns, made once and reused by all city buildings.
 var _facade_texture: ImageTexture
+var _glass_facade_texture: ImageTexture
 
 
 func _ready() -> void:
-	_build_facade_texture()
+	_build_facade_textures()
 	_build_ground()
 	_build_road()
+	_build_highway()
+	_build_avenues()
+	_build_drift_park()
 	_build_walls()
 	_build_city()
 	_build_stunt_arena()
@@ -57,7 +79,8 @@ func _build_ground() -> void:
 
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(ARENA_HALF * 2.0, 1.0, ARENA_HALF * 2.0)
+	var size := MAP_HALF * 2.0
+	box.size = Vector3(size, 1.0, size)
 	shape.shape = box
 	body.add_child(shape)
 
@@ -69,7 +92,7 @@ func _build_ground() -> void:
 	# like a flat colour when the camera is close to the ground.
 	var ground_material := _material(Color(0.075, 0.078, 0.09), false, 0.95)
 	ground_material.albedo_texture = TEX.asphalt()
-	ground_material.uv1_scale = Vector3(46.0, 46.0, 1.0)
+	ground_material.uv1_scale = Vector3(size / 4.8, size / 4.8, 1.0)
 	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mesh_instance.material_override = ground_material
 	body.add_child(mesh_instance)
@@ -78,8 +101,10 @@ func _build_ground() -> void:
 	add_child(body)
 
 
-func _build_road() -> void:
-	var points := _loop_centerline()
+# ------------------------------------------------------------------- roads --
+
+## One textured road surface with kerbs and edge lines along a polyline.
+func _road_ribbon(points: Array, width: float, height: float = 0.08) -> void:
 	var offsets := _miter_offsets(points)
 
 	# Road surface: one quad per centreline segment, joined with miter offsets so
@@ -87,6 +112,7 @@ func _build_road() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var distance := 0.0
+	var u_max: float = width / 4.0
 	for i in points.size() - 1:
 		var segment: float = points[i].distance_to(points[i + 1])
 		if segment < 0.01:
@@ -94,18 +120,18 @@ func _build_road() -> void:
 		var v0: float = distance / 4.0
 		var v1: float = (distance + segment) / 4.0
 		distance += segment
-		var p0 := _edge_point(points, offsets, i, ROAD_W * 0.5, 0.08)
-		var p1 := _edge_point(points, offsets, i + 1, ROAD_W * 0.5, 0.08)
-		var p2 := _edge_point(points, offsets, i + 1, -ROAD_W * 0.5, 0.08)
-		var p3 := _edge_point(points, offsets, i, -ROAD_W * 0.5, 0.08)
-		_tri_uv(surface, p0, p1, p2, Vector2(0.0, v0), Vector2(0.0, v1), Vector2(3.0, v1))
-		_tri_uv(surface, p0, p2, p3, Vector2(0.0, v0), Vector2(3.0, v1), Vector2(3.0, v0))
+		var p0 := _edge_point(points, offsets, i, width * 0.5, height)
+		var p1 := _edge_point(points, offsets, i + 1, width * 0.5, height)
+		var p2 := _edge_point(points, offsets, i + 1, -width * 0.5, height)
+		var p3 := _edge_point(points, offsets, i, -width * 0.5, height)
+		_tri_uv(surface, p0, p1, p2, Vector2(0.0, v0), Vector2(0.0, v1), Vector2(u_max, v1))
+		_tri_uv(surface, p0, p2, p3, Vector2(0.0, v0), Vector2(u_max, v1), Vector2(u_max, v0))
 	surface.generate_normals()
 
 	var road := MeshInstance3D.new()
 	road.mesh = surface.commit()
-	# Dark, slightly glossy asphalt with grain. The UVs above repeat the small
-	# texture along the loop, so the surface stays sharp without a big image.
+	# Dark, slightly glossy asphalt with grain. The UVs repeat the small texture
+	# along the road, so the surface stays sharp without a big image.
 	var road_material := _material(Color(0.035, 0.036, 0.042), false, 0.80, 0.05)
 	road_material.albedo_texture = TEX.asphalt()
 	road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -117,13 +143,108 @@ func _build_road() -> void:
 	var kerb_material := _material(Color(1, 1, 1), false, 0.72)
 	kerb_material.albedo_texture = TEX.kerb()
 	kerb_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_stripe(points, offsets, ROAD_W * 0.5 + 0.45, 0.45, Color(1, 1, 1), false, kerb_material, 0.14)
-	_stripe(points, offsets, -(ROAD_W * 0.5 + 0.45), 0.45, Color(1, 1, 1), false, kerb_material, 0.14)
+	_stripe(points, offsets, width * 0.5 + 0.45, 0.45, Color(1, 1, 1), false, kerb_material, height + 0.06)
+	_stripe(points, offsets, -(width * 0.5 + 0.45), 0.45, Color(1, 1, 1), false, kerb_material, height + 0.06)
 
-	# Centre line and edge lines make the loop easy to read at speed.
-	_stripe(points, offsets, 0.0, 0.30, Color(0.52, 0.51, 0.46), true)
-	_stripe(points, offsets, ROAD_W * 0.5 - 0.45, 0.16, Color(0.52, 0.52, 0.49), false)
-	_stripe(points, offsets, -(ROAD_W * 0.5 - 0.45), 0.16, Color(0.52, 0.52, 0.49), false)
+	# Edge lines help read the road at speed.
+	_stripe(points, offsets, width * 0.5 - 0.45, 0.16, Color(0.52, 0.52, 0.49), false, null, height + 0.03)
+	_stripe(points, offsets, -(width * 0.5 - 0.45), 0.16, Color(0.52, 0.52, 0.49), false, null, height + 0.03)
+
+
+func _build_road() -> void:
+	var loop := _loop_centerline()
+	_road_ribbon(loop, ROAD_W)
+	var offsets := _miter_offsets(loop)
+	# Dashed centre line makes the loop easy to read at speed.
+	_stripe(loop, offsets, 0.0, 0.30, Color(0.52, 0.51, 0.46), true, null, 0.11)
+
+
+## The highway: a long straight 4-lane road with double yellow centre lines,
+## dashed lane dividers and wide kerbs.
+func _build_highway() -> void:
+	var line := [Vector2(-HIGHWAY_HALF_LEN, HIGHWAY_Z), Vector2(HIGHWAY_HALF_LEN, HIGHWAY_Z)]
+	var points := _subdivide(line, 6.0)
+	_road_ribbon(points, HIGHWAY_HALF_W * 2.0, 0.082)
+	var offsets := _miter_offsets(points)
+	var yellow := Color(0.85, 0.68, 0.18)
+	_stripe(points, offsets, 0.22, 0.12, yellow, false, null, 0.12)
+	_stripe(points, offsets, -0.22, 0.12, yellow, false, null, 0.12)
+	_stripe(points, offsets, 6.5, 0.16, Color(0.64, 0.64, 0.60), true, null, 0.12)
+	_stripe(points, offsets, -6.5, 0.16, Color(0.64, 0.64, 0.60), true, null, 0.12)
+
+	var label := Label3D.new()
+	label.text = "HIGHWAY"
+	label.font_size = 96
+	label.pixel_size = 0.03
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Color(0.55, 0.8, 1.0)
+	label.position = Vector3(0.0, 7.0, HIGHWAY_Z)
+	add_child(label)
+
+
+## Two avenues join the city loop to the highway (north) and the drift park
+## (south).
+func _build_avenues() -> void:
+	var park_north: float = DRIFT_PARK_CENTER.y - DRIFT_PARK_HALF.y
+	var avenues := [
+		[Vector2(NORTH_AVE_X, -50.2), Vector2(NORTH_AVE_X, HIGHWAY_Z)],
+		[Vector2(SOUTH_AVE_X, 50.2), Vector2(SOUTH_AVE_X, park_north + 6.0)],
+	]
+	for line in avenues:
+		var points := _subdivide(line, 6.0)
+		_road_ribbon(points, AVE_W, 0.086)
+		var offsets := _miter_offsets(points)
+		_stripe(points, offsets, 0.0, 0.26, Color(0.70, 0.64, 0.40), true, null, 0.125)
+
+
+## Open drift park: a big paved field with painted drift rings and a label.
+func _build_drift_park() -> void:
+	var slab := _visual_box(
+		Vector3(DRIFT_PARK_CENTER.x, 0.035, DRIFT_PARK_CENTER.y),
+		Vector3(DRIFT_PARK_HALF.x * 2.0, 0.07, DRIFT_PARK_HALF.y * 2.0),
+		Color(0.10, 0.105, 0.12)
+	)
+	slab.name = "DriftParkFloor"
+	var slab_material := _material(Color(0.15, 0.16, 0.19), false, 0.9, 0.03)
+	slab_material.albedo_texture = TEX.arena()
+	slab_material.uv1_scale = Vector3(DRIFT_PARK_HALF.x * 2.0 / 4.0, DRIFT_PARK_HALF.y * 2.0 / 4.0, 1.0)
+	slab_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	slab.material_override = slab_material
+
+	# Orange and yellow edge markers round the park, like the stunt arena.
+	var marker_colors: Array[Color] = [Color(1.0, 0.52, 0.12), Color(1.0, 0.82, 0.20)]
+	var marker_index := 0
+	for x in range(-240, 161, 40):
+		for side in [-1.0, 1.0]:
+			var colour: Color = marker_colors[marker_index % 2]
+			var marker_mat := _material(colour, true, 0.55, 0.0, 0.65)
+			_visual_box(
+				Vector3(float(x), 0.75, DRIFT_PARK_CENTER.y + side * DRIFT_PARK_HALF.y),
+				Vector3(0.55, 1.5, 0.55), colour, true, marker_mat
+			)
+			marker_index += 1
+
+	# Two painted rings and two straight lanes mark the drift course.
+	for radius in [72.0, 110.0]:
+		var ring: Array = []
+		for i in 40:
+			var angle := TAU * float(i) / 40.0
+			ring.append(DRIFT_PARK_CENTER + Vector2(cos(angle), sin(angle)) * radius)
+		ring.append(ring[0])
+		_stripe(ring, _miter_offsets(ring), 0.0, 0.24, Color(0.80, 0.74, 0.42), true, null, 0.085)
+	for x in [-160.0, 60.0]:
+		var line := [Vector2(x, DRIFT_PARK_CENTER.y - 140.0), Vector2(x, DRIFT_PARK_CENTER.y + 140.0)]
+		var points := _subdivide(line, 8.0)
+		_stripe(points, _miter_offsets(points), 0.0, 0.20, Color(0.55, 0.55, 0.52), true, null, 0.085)
+
+	var label := Label3D.new()
+	label.text = "DRIFT PARK"
+	label.font_size = 96
+	label.pixel_size = 0.03
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Color(1.0, 0.72, 0.35)
+	label.position = Vector3(DRIFT_PARK_CENTER.x, 8.0, DRIFT_PARK_CENTER.y)
+	add_child(label)
 
 
 ## Per-point sideways direction and miter scale, so the road keeps its width
@@ -162,7 +283,7 @@ func _edge_point(points: Array, offsets: Array, index: int, lateral: float, heig
 	return Vector3(point.x + offset.x, height, point.y + offset.y)
 
 
-## A flat painted stripe along the loop. UVs run along the loop, so a texture
+## A flat painted stripe along the road. UVs run along the road, so a texture
 ## can repeat on the kerb without extra geometry.
 func _stripe(points: Array, offsets: Array, lateral: float, half_width: float, colour: Color, dashed: bool, material: Material = null, height: float = 0.11) -> void:
 	var surface := SurfaceTool.new()
@@ -187,6 +308,36 @@ func _stripe(points: Array, offsets: Array, lateral: float, half_width: float, c
 	instance.mesh = surface.commit()
 	instance.material_override = material if material != null else _material(colour, false, 0.62)
 	add_child(instance)
+
+
+## Split a straight polyline into short pieces, so dashed paint has many dashes.
+func _subdivide(points: Array, step: float) -> Array:
+	var result: Array = []
+	for i in points.size() - 1:
+		var a: Vector2 = points[i]
+		var b: Vector2 = points[i + 1]
+		var length: float = a.distance_to(b)
+		var count: int = maxi(1, int(ceil(length / step)))
+		for j in count:
+			result.append(a.lerp(b, float(j) / float(count)))
+	result.append(points[points.size() - 1])
+	return result
+
+
+## A lane line offset sideways from a road path, as a closed loop of points.
+func _lane_points(points: Array, lateral: float) -> PackedVector2Array:
+	var offsets := _miter_offsets(points)
+	var result := PackedVector2Array()
+	var count := points.size()
+	var closed: bool = count > 2 and (points[0] as Vector2).distance_to(points[count - 1]) < 0.05
+	var limit: int = count - 1 if closed else count
+	for i in limit:
+		var point: Vector2 = points[i]
+		var entry: Dictionary = offsets[i]
+		var normal: Vector2 = entry.normal
+		var offset := normal * lateral * float(entry.scale)
+		result.append(point + offset)
+	return result
 
 
 ## Clockwise rounded rectangle. Points are in the XZ plane (Vector2.x = X, y = Z).
@@ -243,36 +394,39 @@ func _tri_uv(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ua: Vecto
 
 func _build_walls() -> void:
 	var colour := Color(0.30, 0.31, 0.35)
-	var wall_size := Vector3(ARENA_HALF * 2.0, 3.0, 2.0)
+	var span := MAP_HALF * 2.0
+	var wall_size := Vector3(span, 3.0, 2.0)
 	# Concrete texture with a repeat over each wall, so the long faces are not
 	# one flat colour from the car's low camera.
 	var wall_material := _material(colour, false, 0.9)
 	wall_material.albedo_texture = TEX.concrete()
-	wall_material.uv1_scale = Vector3(ARENA_HALF * 2.0 / 6.0, 1.0, 1.0)
+	wall_material.uv1_scale = Vector3(span / 6.0, 1.0, 1.0)
 	wall_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var wall_south := _solid_box(Vector3(0.0, 1.5, -ARENA_HALF), wall_size, colour, wall_material)
-	var wall_north := _solid_box(Vector3(0.0, 1.5, ARENA_HALF), wall_size, colour, wall_material)
-	var wall_west := _solid_box(Vector3(-ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour, wall_material)
-	var wall_east := _solid_box(Vector3(ARENA_HALF, 1.5, 0.0), Vector3(2.0, 3.0, ARENA_HALF * 2.0), colour, wall_material)
+	var wall_south := _solid_box(Vector3(0.0, 1.5, -MAP_HALF), wall_size, colour, wall_material)
+	var wall_north := _solid_box(Vector3(0.0, 1.5, MAP_HALF), wall_size, colour, wall_material)
+	var wall_west := _solid_box(Vector3(-MAP_HALF, 1.5, 0.0), Vector3(2.0, 3.0, span), colour, wall_material)
+	var wall_east := _solid_box(Vector3(MAP_HALF, 1.5, 0.0), Vector3(2.0, 3.0, span), colour, wall_material)
 
-	# A warm trim line along the top of each wall frames the lot.
+	# A warm trim line along the top of each wall frames the map.
 	var trim := Color(0.95, 0.52, 0.18)
+	var trim_material := _material(trim, true, 0.5, 0.0, 0.9)
 	for wall in [wall_south, wall_north, wall_west, wall_east]:
-		var bounds: Vector3 = wall_size if wall in [wall_south, wall_north] else Vector3(2.0, 3.0, ARENA_HALF * 2.0)
+		var bounds: Vector3 = wall_size if wall in [wall_south, wall_north] else Vector3(2.0, 3.0, span)
 		_visual_box(
 			wall.position + Vector3(0.0, 1.55, 0.0),
 			Vector3(bounds.x + 0.06, 0.18, bounds.z + 0.06),
 			trim,
 			true,
-			_material(trim, true, 0.5, 0.0, 0.9)
+			trim_material
 		)
 
 
 # ------------------------------------------------------------------- city --
 
-## A 64 x 64 window pattern for the building faces. One shared texture keeps the
-## city cheap: no big maps, no shader, and the texture stays in GPU memory once.
-func _build_facade_texture() -> void:
+## Two small window patterns for the building faces: concrete grid windows and
+## glass curtain-wall panes. Each is 64 x 64 and made once, so the whole city
+## costs almost no GPU memory.
+func _build_facade_textures() -> void:
 	var size := 64
 	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
 	# Concrete frame. It stays a little below white, so the paint colour of each
@@ -293,10 +447,11 @@ func _build_facade_texture() -> void:
 
 	image.generate_mipmaps()
 	_facade_texture = ImageTexture.create_from_image(image)
+	_glass_facade_texture = TEX.facade_glass()
 
 
-## Simple city blocks around the lot. Windows come from one shared texture.
-## The right side stays open for the stunt arena.
+## 72 city buildings. Windows and roofs come from shared small textures.
+## The right side stays open for the stunt arena, and the avenues stay clear.
 func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261213
@@ -313,57 +468,73 @@ func _build_city() -> void:
 		Color(0.55, 1.00, 0.55),
 		Color(1.00, 0.80, 0.25),
 	]
+	var roof_texture: ImageTexture = TEX.building_roof()
 
 	var slots: Array[Vector3] = []
 	# Left block, full length.
 	for x in [-98.0, -76.0, -56.0]:
 		for z in range(-96, 97, 22):
 			slots.append(Vector3(x, 0.0, float(z)))
-	# Right block, but leave the middle free for the stunt arena.
+	# Right block, but leave the middle free for the stunt arena (15 blocks).
 	for x in [56.0, 78.0, 98.0]:
 		for z in range(-96, 97, 22):
 			if absf(float(z)) < 42.0:
 				continue
 			slots.append(Vector3(x, 0.0, float(z)))
-	# Top and bottom rows.
+	# Top and bottom rows, with a gap for each avenue (24 blocks).
 	for z in [62.0, 84.0, 104.0]:
 		for x in range(-38, 39, 19):
-			slots.append(Vector3(float(x), 0.0, z))
-			slots.append(Vector3(float(x), 0.0, -z))
+			var px := float(x)
+			if absf(px - NORTH_AVE_X) > 0.5:
+				slots.append(Vector3(px, 0.0, -z))
+			if absf(px - SOUTH_AVE_X) > 0.5:
+				slots.append(Vector3(px, 0.0, z))
+	# Six low buildings along the highway (service row).
+	for x in [250.0, 330.0, 410.0]:
+		slots.append(Vector3(x, 0.0, HIGHWAY_Z + 52.0))
+		slots.append(Vector3(x, 0.0, HIGHWAY_Z - 52.0))
 
 	var trim_count := 0
 	for slot in slots:
+		var highway_row: bool = slot.z < -200.0
 		var width := rng.randf_range(12.0, 18.0)
 		var depth := rng.randf_range(12.0, 18.0)
-		var height := rng.randf_range(7.0, 30.0)
+		var height := rng.randf_range(8.0, 14.0) if highway_row else rng.randf_range(7.0, 30.0)
 		var colour: Color = palette[rng.randi_range(0, palette.size() - 1)]
 		colour = colour.lightened(rng.randf_range(0.0, 0.10))
 
 		# Each block gets its own sheen: matte concrete, glossy glass tower or a
-		# metal roof. Varied roughness is what makes the skyline read in 3D.
+		# metal roof. Tall towers get the glass curtain-wall texture.
 		var facade := _material(colour, false, rng.randf_range(0.50, 0.92), rng.randf_range(0.0, 0.30))
-		facade.albedo_texture = _facade_texture
-		facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
+		if height > 18.0:
+			facade.albedo_texture = _glass_facade_texture
+			facade.uv1_scale = Vector3(maxf(1.0, width / 6.0), maxf(1.0, height / 6.0), 1.0)
+		else:
+			facade.albedo_texture = _facade_texture
+			facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
 		facade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
-		var body := _solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
-		body.name = "Building%02d" % int(slot.x + slot.z)
+		_solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
 		# Small roof block, so the skyline is not a row of flat tops.
 		_visual_box(
 			slot + Vector3(0.0, height + 1.2, 0.0),
 			Vector3(width * 0.45, 2.4, depth * 0.45),
 			colour.lightened(0.15)
 		)
-		# Some roofs are metal, which catches a different highlight than concrete.
+		# Gravel roof cap with a concrete trim border.
+		var roof_material := _material(colour.lightened(0.22), false, 0.85, 0.05)
+		roof_material.albedo_texture = roof_texture
+		roof_material.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, depth / 5.0), 1.0)
+		roof_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_visual_box(
 			slot + Vector3(0.0, height + 0.1, 0.0),
 			Vector3(width + 0.1, 0.2, depth + 0.1),
 			colour.lightened(0.22),
 			false,
-			_material(colour.lightened(0.22), false, 0.35, 0.45)
+			roof_material
 		)
 		# Neon roof trim on every third block: a clear landmark and a colour pop.
-		if trim_count % 3 == 1:
+		if trim_count % 3 == 1 and not highway_row:
 			var neon: Color = neon_colors[rng.randi_range(0, neon_colors.size() - 1)]
 			_visual_box(
 				slot + Vector3(0.0, height + 2.5, 0.0),
@@ -531,11 +702,11 @@ func _tri(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, inside: Vect
 		surface.add_vertex(c)
 
 
-## Every place a coin can appear: around the road, in the arena and in the city.
+## Every place a coin can appear: 27 spots in total.
 func coin_spots() -> Array[Vector3]:
 	var spots: Array[Vector3] = []
 
-	# Coins on the racing line, so a lap always has something to pick up.
+	# 7 coins on the racing line, so a lap always has something to pick up.
 	var line := _loop_centerline()
 	var i := 1
 	while i < line.size() - 1:
@@ -543,18 +714,76 @@ func coin_spots() -> Array[Vector3]:
 		spots.append(Vector3(point.x, 0.2, point.y))
 		i += 4
 
-	# Arena grid.
+	# 9 coins in the arena grid.
 	for x in [-14.0, 0.0, 14.0]:
 		for z in [-24.0, 0.0, 20.0]:
 			spots.append(STUNT_CENTER + Vector3(x, 0.2, z))
 
-	# City streets: two lines down the left block and the bottom row.
-	for z in range(-80, 81, 24):
-		spots.append(Vector3(-66.0, 0.2, float(z)))
-	for x in range(-30, 31, 20):
-		spots.append(Vector3(float(x), 0.2, 52.0))
+	# 4 coins on the city street west of the loop.
+	for z in [-80.0, -32.0, 16.0, 64.0]:
+		spots.append(Vector3(-66.0, 0.2, z))
+
+	# 4 coins along the highway.
+	for x in [-300.0, -100.0, 100.0, 300.0]:
+		spots.append(Vector3(x, 0.2, HIGHWAY_Z + 6.5))
+
+	# 3 coins on the drift park ring.
+	spots.append(Vector3(-50.0, 0.2, 540.0))
+	spots.append(Vector3(60.0, 0.2, 650.0))
+	spots.append(Vector3(-160.0, 0.2, 650.0))
 
 	return spots
+
+
+## Lane loops for the NPC traffic: city loop (both ways), highway, the two
+## avenues and the drift park ring.
+func traffic_lanes() -> Array:
+	var lanes: Array = []
+
+	# City loop: two lanes, one each way.
+	var loop := _loop_centerline()
+	lanes.append({"points": _lane_points(loop, 3.2), "speed": 10.5, "kind": "city"})
+	var reverse: Array = []
+	for i in range(loop.size() - 1, -1, -1):
+		reverse.append(loop[i])
+	lanes.append({"points": _lane_points(reverse, 3.2), "speed": 10.5, "kind": "city"})
+
+	# Highway: east on one side, west on the other, U-turn at each far end.
+	lanes.append({
+		"points": PackedVector2Array([
+			Vector2(-930.0, HIGHWAY_Z + 6.5), Vector2(930.0, HIGHWAY_Z + 6.5),
+			Vector2(930.0, HIGHWAY_Z - 6.5), Vector2(-930.0, HIGHWAY_Z - 6.5),
+		]),
+		"speed": 17.0,
+		"kind": "highway",
+	})
+
+	# North avenue (to the highway) and south avenue (to the drift park).
+	lanes.append({
+		"points": PackedVector2Array([
+			Vector2(NORTH_AVE_X - 3.25, -54.0), Vector2(NORTH_AVE_X - 3.25, -316.0),
+			Vector2(NORTH_AVE_X + 3.25, -316.0), Vector2(NORTH_AVE_X + 3.25, -54.0),
+		]),
+		"speed": 9.5,
+		"kind": "avenue",
+	})
+	lanes.append({
+		"points": PackedVector2Array([
+			Vector2(SOUTH_AVE_X - 3.25, 54.0), Vector2(SOUTH_AVE_X - 3.25, 466.0),
+			Vector2(SOUTH_AVE_X + 3.25, 466.0), Vector2(SOUTH_AVE_X + 3.25, 54.0),
+		]),
+		"speed": 9.5,
+		"kind": "avenue",
+	})
+
+	# Drift park ring: one round lane around the painted rings.
+	var ring := PackedVector2Array()
+	for i in 20:
+		var angle := TAU * float(i) / 20.0
+		ring.append(DRIFT_PARK_CENTER + Vector2(cos(angle), sin(angle)) * 105.0)
+	lanes.append({"points": ring, "speed": 12.5, "kind": "park"})
+
+	return lanes
 
 
 # -------------------------------------------------------------- challenges --
