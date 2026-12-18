@@ -1,12 +1,15 @@
 extends CanvasLayer
-## Test HUD: speed, cash, challenge status, Garage button, touch pads and the
-## buy / upgrade panel. All nodes are made in code, so there is no UI scene.
+## Mobile HUD: speed, cash, quest line, a compact top bar (GARAGE, CAMERA,
+## RADIO, RESET, PAUSE), touch pads and the garage / shop panel.
+## All nodes are made in code, so there is no UI scene. There are no desktop
+## key hints on screen: the touch pads are the only driving controls shown.
 
 signal pause_pressed
 signal reset_pressed
 
 var game = null
 
+var _left_box: VBoxContainer
 var _speed_label: Label
 var _cash_label: Label
 var _status_label: Label
@@ -21,10 +24,13 @@ var _tire_button: Button
 var _message: Label
 var _touch: Control
 var _garage_button: Button
+var _camera_button: Button
+var _radio_button: Button
 var _pause_button: Button
 var _reset_button: Button
 var _debug_label: Label
 var _toast_time := 0.0
+var _top_buttons: Array = []
 
 
 func _ready() -> void:
@@ -34,6 +40,9 @@ func _ready() -> void:
 
 	GameState.cash_changed.connect(func(_value: int) -> void: refresh())
 	GameState.garage_changed.connect(refresh)
+	if not get_viewport().size_changed.is_connected(_layout_safe):
+		get_viewport().size_changed.connect(_layout_safe)
+	_layout_safe()
 	refresh()
 
 
@@ -50,41 +59,46 @@ func _process(delta: float) -> void:
 
 	if _debug_label.visible and game != null and game.car != null:
 		var pos: Vector3 = game.car.global_position
-		_debug_label.text = "DEBUG  %d FPS   X %.1f  Z %.1f   Y %.1f   NPC %d" % [
+		_debug_label.text = "DEBUG  %d FPS   X %.1f  Z %.1f   Y %.1f   NPC %d   TIME %s" % [
 			Engine.get_frames_per_second(), pos.x, pos.z, pos.y, game.get_active_npc_count(),
+			game.get_time_text() if game.has_method("get_time_text") else "--:--",
 		]
 
 
 # --------------------------------------------------------------------- HUD --
 
 func _build_hud() -> void:
+	# Left column: speed, cash, quest, build tag and the hidden debug line.
+	_left_box = VBoxContainer.new()
+	_left_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_box.add_theme_constant_override("separation", 2)
+	add_child(_left_box)
+
 	_speed_label = _make_label("0 km/h", 54, Color(1, 1, 1))
-	_speed_label.position = Vector2(24, 8)
-	add_child(_speed_label)
+	_left_box.add_child(_speed_label)
 
 	_cash_label = _make_label("$0", 30, Color(0.65, 1.0, 0.6))
-	_cash_label.position = Vector2(26, 72)
-	add_child(_cash_label)
+	_left_box.add_child(_cash_label)
+
+	_quest_label = _make_label("", 22, Color(1.0, 0.82, 0.35))
+	_left_box.add_child(_quest_label)
+
+	# Small build tag, so it is clear which alpha is on the phone.
+	_version_label = _make_label("ALPHA 1.6", 18, Color(0.62, 0.76, 0.92))
+	_left_box.add_child(_version_label)
+
+	# Hidden debug line for the Developer panel.
+	_debug_label = _make_label("", 16, Color(0.65, 1.0, 0.75))
+	_debug_label.visible = false
+	_left_box.add_child(_debug_label)
 
 	_status_label = _make_label("", 24, Color(1.0, 0.9, 0.55))
 	_status_label.anchor_left = 0.5
 	_status_label.anchor_right = 0.5
-	_status_label.offset_left = -430.0
-	_status_label.offset_right = 430.0
-	_status_label.offset_top = 20.0
-	_status_label.offset_bottom = 56.0
+	_status_label.offset_left = -380.0
+	_status_label.offset_right = 380.0
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_status_label)
-
-	# Coin quest line, under the cash counter.
-	_quest_label = _make_label("", 22, Color(1.0, 0.82, 0.35))
-	_quest_label.position = Vector2(26, 112)
-	add_child(_quest_label)
-
-	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 1.4", 18, Color(0.62, 0.76, 0.92))
-	_version_label.position = Vector2(26, 148)
-	add_child(_version_label)
 
 	_toast_label = _make_label("", 26, Color(0.7, 1.0, 0.75))
 	_toast_label.anchor_left = 0.5
@@ -98,50 +112,105 @@ func _build_hud() -> void:
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_toast_label)
 
-	_garage_button = Button.new()
-	_garage_button.text = "GARAGE"
-	_garage_button.anchor_left = 1.0
-	_garage_button.anchor_right = 1.0
-	_garage_button.offset_left = -176.0
-	_garage_button.offset_right = -24.0
-	_garage_button.offset_top = 18.0
-	_garage_button.offset_bottom = 74.0
-	_garage_button.add_theme_font_size_override("font_size", 24)
-	_garage_button.pressed.connect(toggle_garage)
-	add_child(_garage_button)
-
-	# Pause button next to the garage button. It must be big enough for a thumb.
-	_pause_button = Button.new()
-	_pause_button.text = "PAUSE"
-	_pause_button.anchor_left = 1.0
-	_pause_button.anchor_right = 1.0
-	_pause_button.offset_left = -304.0
-	_pause_button.offset_right = -190.0
-	_pause_button.offset_top = 18.0
-	_pause_button.offset_bottom = 74.0
-	_pause_button.add_theme_font_size_override("font_size", 22)
-	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
-	add_child(_pause_button)
-
-	# Reset button, so a stuck car never traps the player.
-	_reset_button = Button.new()
-	_reset_button.text = "RESET CAR"
-	_reset_button.position = Vector2(24, 182)
-	_reset_button.custom_minimum_size = Vector2(150, 46)
-	_reset_button.add_theme_font_size_override("font_size", 20)
-	_reset_button.pressed.connect(func() -> void: reset_pressed.emit())
-	add_child(_reset_button)
-
-	# Hidden debug line for the Developer panel.
-	_debug_label = _make_label("", 16, Color(0.65, 1.0, 0.75))
-	_debug_label.position = Vector2(26, 240)
-	_debug_label.visible = false
-	add_child(_debug_label)
+	# Compact top bar, kept away from the driving pads at the bottom.
+	_garage_button = _make_top_button("GARAGE", toggle_garage)
+	_camera_button = _make_top_button("CAMERA", _on_camera_pressed)
+	_radio_button = _make_top_button("RADIO", _on_radio_pressed)
+	_reset_button = _make_top_button("RESET", _on_reset_pressed)
+	_pause_button = _make_top_button("PAUSE", func() -> void: pause_pressed.emit())
+	_top_buttons = [_pause_button, _reset_button, _camera_button, _radio_button, _garage_button]
 
 
 func _build_touch_pads() -> void:
 	_touch = preload("res://scripts/TouchControls.gd").new()
 	add_child(_touch)
+
+
+## Safe-area insets in canvas units: left, right, top and bottom.
+func _safe_insets() -> Dictionary:
+	var vp := get_viewport()
+	var w: float = vp.get_visible_rect().size.x
+	var h: float = vp.get_visible_rect().size.y
+	var insets := {"left": 24.0, "right": 24.0, "top": 18.0, "bottom": 18.0}
+	var win := DisplayServer.window_get_size()
+	if win.x > 0 and win.y > 0 and w > 0.0 and h > 0.0:
+		var safe := DisplayServer.get_display_safe_area()
+		if safe.size.x > 0 and safe.size.y > 0:
+			var sx := w / float(win.x)
+			var sy := h / float(win.y)
+			insets.left = maxf(float(insets.left), float(safe.position.x) * sx + 14.0)
+			insets.right = maxf(float(insets.right), float(win.x - safe.end.x) * sx + 14.0)
+			insets.top = maxf(float(insets.top), float(safe.position.y) * sy + 12.0)
+			insets.bottom = maxf(float(insets.bottom), float(win.y - safe.end.y) * sy + 14.0)
+	return insets
+
+
+## Place the top bar and labels inside the screen safe area (notch, rounded
+## corners) and keep the bar clear of the driving pads.
+func _layout_safe() -> void:
+	if _left_box == null:
+		return
+	var insets := _safe_insets()
+	_left_box.position = Vector2(float(insets.left), float(insets.top))
+	if _status_label != null:
+		_status_label.offset_top = float(insets.top) + 76.0
+		_status_label.offset_bottom = float(insets.top) + 112.0
+	if _toast_label != null:
+		_toast_label.offset_top = -float(insets.bottom) - 330.0
+		_toast_label.offset_bottom = -float(insets.bottom) - 290.0
+
+	# Right to left: PAUSE, RESET, CAMERA, RADIO, GARAGE.
+	var specs: Array = [
+		[_pause_button, 116.0], [_reset_button, 112.0], [_camera_button, 132.0],
+		[_radio_button, 126.0], [_garage_button, 124.0],
+	]
+	var gap := 10.0
+	var x: float = -float(insets.right)
+	for entry in specs:
+		var button: Button = entry[0]
+		if button == null:
+			continue
+		var width: float = float(entry[1])
+		x -= width
+		button.anchor_left = 1.0
+		button.anchor_right = 1.0
+		button.anchor_top = 0.0
+		button.anchor_bottom = 0.0
+		button.offset_left = x
+		button.offset_right = x + width
+		button.offset_top = float(insets.top)
+		button.offset_bottom = float(insets.top) + 66.0
+		x -= gap
+
+
+func _make_top_button(text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", 20)
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(callback)
+	add_child(button)
+	return button
+
+
+func _on_camera_pressed() -> void:
+	if game != null and game.has_method("cycle_camera"):
+		game.cycle_camera()
+
+
+func _on_radio_pressed() -> void:
+	if game != null and game.has_method("cycle_radio"):
+		game.cycle_radio()
+
+
+func _on_reset_pressed() -> void:
+	reset_pressed.emit()
+
+
+## Short label on the RADIO button ("RADIO", "FM 1", ...).
+func set_radio_text(text: String) -> void:
+	if _radio_button != null:
+		_radio_button.text = text
 
 
 # ---------------------------------------------------------------- garage UI --
@@ -171,7 +240,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.4", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.6", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)
@@ -292,7 +361,9 @@ func toggle_garage() -> void:
 
 func open_garage() -> void:
 	_panel.visible = true
-	_touch.visible = false
+	if _touch != null:
+		_touch.release_all()
+		_touch.visible = false
 	Controls.clear_touch()
 	if game != null and game.car != null:
 		game.car.controls_enabled = false
@@ -301,7 +372,9 @@ func open_garage() -> void:
 
 func close_garage() -> void:
 	_panel.visible = false
-	_touch.visible = true
+	if _touch != null:
+		_touch.release_all()
+		_touch.visible = _top_buttons.is_empty() or _pause_button == null or _pause_button.visible
 	_message.text = ""
 	if game != null and game.car != null:
 		game.car.controls_enabled = true
@@ -321,13 +394,12 @@ func show_toast(text: String, seconds: float = 2.5) -> void:
 ## Hide the driving buttons and pads while a menu is open.
 func set_driving_ui_visible(on: bool) -> void:
 	if _touch != null:
+		if not on:
+			_touch.release_all()
 		_touch.visible = on
-	if _garage_button != null:
-		_garage_button.visible = on
-	if _pause_button != null:
-		_pause_button.visible = on
-	if _reset_button != null:
-		_reset_button.visible = on
+	for button in _top_buttons:
+		if button != null:
+			(button as Button).visible = on
 
 
 ## Developer helper: show frame rate and car position.

@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.4** (shown on the HUD and in the garage panel).
+Current build: **Alpha 1.6** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -237,3 +237,116 @@ looks only:
 
 No heavy shader and no big texture was added: one 64 x 64 image is the only
 texture in the project, so Android and iOS 15.0+ memory limits stay safe.
+
+## Alpha 1.5 update
+
+Alpha 1.5 keeps every system of Alpha 1.4 (2 km map, NPC traffic, 7 cars,
+coins, quests, saves, codes, developer code and the four graphics presets) and
+adds the following.
+
+**Per-car textures and paint isolation**
+
+- Each of the 7 cars has its own 512 x 512 texture atlas (`scripts/TextureLibrary.gd`):
+  front fascia with headlights, grille and bumper intakes; rear with tail
+  lamps, light bar or triple bars and bumper; side with vents, seams and trim;
+  and its own wheel design.
+- The atlas is drawn on small decal quads (`scripts/Car.gd`). Garage paint only
+  tints the body box; lamps, grilles, windows, trim and rims are not tinted.
+
+**Car audio** (`scripts/CarAudio.gd`)
+
+- Looping engine loop built in code. Pitch and volume follow speed, throttle
+  and wheelspin; faster cars get a higher tone.
+- Hard braking cue at speed and a downshift thump when the gas is released.
+- Looping tyre screech that fades in for handbrake and high-slip drifts and
+  fades out cleanly on grip.
+- Follows **Options > Music & audio** toggle and the volume slider. Pauses with
+  the pause menu.
+
+**City and streets**
+
+- Four shared 64 x 64 facade styles: glass towers, concrete apartments, brick
+  apartments and shop fronts, plus roof parapets, AC units and helipads.
+- Concrete sidewalks outside every kerb, zebra crossings on the loop and
+  avenue mouths, and 34 street lights along the loop, avenues and highway.
+
+**Day-night cycle** (`scripts/DayNight.gd`, `scripts/daynight_sky.gdshader`)
+
+- A 24-hour cycle (default 240 s per day) blends sky, sun, ambient light and
+  fog through Morning, Day, Sunset, Dusk and Night. The sky draws a glowing sun,
+  a moon and faint stars.
+- At night the city windows glow warm, street light halos switch on and the
+  player car gets bright lamps plus one short-range headlight beam. No extra
+  real-time lights are added for street lamps.
+- **Developer panel** has DAY, SUNSET and NIGHT buttons and a day-cycle speed
+  button (OFF, 0.5x, 1x, 2.5x, 5x). The speed is saved in settings.
+
+**Ramps**
+
+- Every stunt ramp body now uses solid, opaque, double-sided materials
+  (back-face culling off). The ramp has a chevron deck, concrete wedge sides,
+  edge rails and support posts, all on the same transform as the collider.
+- The flush ground collision is unchanged.
+
+**Graphics presets**
+
+- LOW, MID, HIGH and ULTRA still control render scale, MSAA, shadows, view
+  distance, fog, smoke and NPC count. The car headlight beam range also
+  follows the preset (20 to 40 m).
+
+## Alpha 1.6 update
+
+Alpha 1.6 keeps every system of Alpha 1.5 (ramps, car audio, city details,
+day-night, presets, developer code) and makes the game touch-first for phones.
+
+**Upside-down check and Reset** (`scripts/Car.gd`)
+
+- The car checks `global_transform.basis.y.y > 0.35` every physics frame. On
+  its roof it gets no throttle, steering or drift forces, and its slide is
+  damped.
+- When the car stays flipped and nearly stopped for 2 s, the HUD shows
+  "CAR FLIPPED - TAP RESET". At 3.4 s the car flips back upright by itself
+  about 1.3 m above the road.
+- RESET (HUD button, Pause menu button, or the `R` key for desktop testing)
+  unpauses the tree, keeps the horizontal spot unless the car is out of bounds
+  or inside a building (then it uses the last safe road spot or the spawn),
+  lifts the car 1.3 m, keeps only the yaw angle, zeroes both linear and angular
+  velocity, wakes the body and clears drift and reverse timers.
+
+**Camera modes** (`scripts/CameraRig.gd`)
+
+- Four modes cycle with the HUD CAMERA button (or `C`): **Chase** (speed-based
+  FOV pull-back), **Seat** (driver eye at the windshield, subtle steer and
+  brake lean, cabin mesh hidden), **Right Side** and **Left Side**.
+- Marker3D anchors on the car named `CamChase`, `CamSeat`, `CamRight` and
+  `CamLeft`, with smooth position and look interpolation.
+- Exterior cameras use a ray query against buildings and walls so they never
+  sit inside geometry.
+- The mode is saved in `user://` settings and a short "CAMERA: ..." toast shows
+  on change.
+
+**Car radio** (`scripts/CarRadio.gd`)
+
+- A radio player on its own `Music` AudioServer bus, with volume in dB from
+  `linear_to_db()`. Stations: OFF, FM 1 Drift Phonk, FM 2 Night Bass and
+  FM 3 Street Cowbell.
+- Each station is a short looping phonk clip made in code (about 80 KB each),
+  so the APK and IPA stay small and startup is fast. If a bundled file
+  `res://audio/fmN.ogg` or `.mp3` exists it is used instead.
+- HUD RADIO button (or `M`) cycles stations. A toast shows the station and
+  track name. The radio pauses with the tree (Pause menu) and follows the
+  Options radio toggle and radio volume slider. Station, on/off state and
+  volume are saved in `user://`.
+
+**Mobile-only touch layout** (`scripts/TouchControls.gd`, `scripts/HUD.gd`)
+
+- Left thumb: large LEFT and RIGHT pads with smooth steering that auto-centers.
+- Right thumb: GAS, BRAKE/REVERSE and DRIFT pads. Each pad tracks its own
+  finger, so GAS + DRIFT, BRAKE + steer and similar combinations work at the
+  same time.
+- BRAKE slows the car first and then engages reverse. DRIFT drops rear grip
+  for slides.
+- Top bar: GARAGE, RADIO (shows the station), CAMERA, RESET and PAUSE, laid
+  out inside the display safe area for notches and rounded corners.
+- All pads release on touch end, resize, pause, app focus loss and window
+  focus loss. Desktop key hints are gone from the HUD and menus.

@@ -14,6 +14,9 @@ var _dev_panel: PanelContainer
 var _music_check: CheckButton
 var _volume_slider: HSlider
 var _volume_label: Label
+var _radio_check: CheckButton
+var _radio_slider: HSlider
+var _radio_label: Label
 var _graphics_label: Label
 var _code_input: LineEdit
 var _code_feedback: Label
@@ -23,6 +26,8 @@ var _dev_open_button: Button
 var _dev_state_label: Label
 var _dev_panel_feedback: Label
 var _debug_button: Button
+var _cycle_button: Button
+var _day_label: Label
 
 var _graphics_buttons: Array = []
 
@@ -154,7 +159,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 1.4", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 1.6", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
@@ -176,9 +181,9 @@ func _build_options_panel() -> void:
 	column.add_child(_make_label("OPTIONS", 34, Color(0.78, 0.90, 1.0)))
 
 	# Music.
-	column.add_child(_make_label("MUSIC", 18, Color(0.7, 0.7, 0.75)))
+	column.add_child(_make_label("MUSIC & AUDIO", 18, Color(0.7, 0.7, 0.75)))
 	_music_check = CheckButton.new()
-	_music_check.text = "Music on"
+	_music_check.text = "Music & car audio on"
 	_music_check.add_theme_font_size_override("font_size", 22)
 	_music_check.toggled.connect(_on_music_toggled)
 	column.add_child(_music_check)
@@ -192,6 +197,23 @@ func _build_options_panel() -> void:
 	_volume_slider.custom_minimum_size = Vector2(0, 40)
 	_volume_slider.value_changed.connect(_on_volume_changed)
 	column.add_child(_volume_slider)
+
+	# Car radio (phonk stations).
+	column.add_child(_make_label("CAR RADIO", 18, Color(0.7, 0.7, 0.75)))
+	_radio_check = CheckButton.new()
+	_radio_check.text = "Radio on"
+	_radio_check.add_theme_font_size_override("font_size", 22)
+	_radio_check.toggled.connect(_on_radio_toggled)
+	column.add_child(_radio_check)
+	_radio_label = _make_label("Radio volume  50%", 18, Color(0.8, 0.82, 0.88))
+	column.add_child(_radio_label)
+	_radio_slider = HSlider.new()
+	_radio_slider.min_value = 0
+	_radio_slider.max_value = 100
+	_radio_slider.step = 1
+	_radio_slider.custom_minimum_size = Vector2(0, 40)
+	_radio_slider.value_changed.connect(_on_radio_volume_changed)
+	column.add_child(_radio_slider)
 
 	# Graphics.
 	column.add_child(_make_label("GRAPHICS", 18, Color(0.7, 0.7, 0.75)))
@@ -267,10 +289,14 @@ func _build_options_panel() -> void:
 
 
 func _build_developer_panel() -> void:
-	_dev_panel = _make_panel(Vector2(820, 600))
+	_dev_panel = _make_panel(Vector2(820, 660))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_dev_panel.add_child(scroll)
 	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 10)
-	_dev_panel.add_child(column)
+	scroll.add_child(column)
 
 	column.add_child(_make_label("DEVELOPER", 34, Color(1.0, 0.75, 0.35)))
 	column.add_child(_make_label("Test tools. These change your save file.", 18, Color(0.78, 0.72, 0.66)))
@@ -285,6 +311,24 @@ func _build_developer_panel() -> void:
 
 	_debug_button = _make_button("DEBUG INFO: OFF", _on_dev_debug)
 	column.add_child(_debug_button)
+
+	# Day-night test tools.
+	column.add_child(_make_label("DAY / NIGHT", 18, Color(0.7, 0.7, 0.75)))
+	var day_row := HBoxContainer.new()
+	day_row.add_theme_constant_override("separation", 10)
+	column.add_child(day_row)
+	for entry in [["DAY", 11.0], ["SUNSET", 17.6], ["NIGHT", 23.0]]:
+		var day_button := Button.new()
+		day_button.text = String(entry[0])
+		day_button.custom_minimum_size = Vector2(0, 52)
+		day_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		day_button.add_theme_font_size_override("font_size", 20)
+		day_button.pressed.connect(_on_dev_day.bind(float(entry[1])))
+		day_row.add_child(day_button)
+	_cycle_button = _make_button("DAY CYCLE: 1x", _on_dev_cycle_speed)
+	column.add_child(_cycle_button)
+	_day_label = _make_label("", 18, Color(0.72, 0.82, 0.92))
+	column.add_child(_day_label)
 
 	column.add_child(_make_button("RESET SAVE DATA", _on_dev_reset_save))
 	_dev_panel_feedback = _make_label("", 18, Color(1.0, 0.85, 0.45))
@@ -319,6 +363,9 @@ func _refresh_options() -> void:
 	_music_check.set_pressed_no_signal(Settings.music_enabled)
 	_volume_slider.set_value_no_signal(Settings.music_volume * 100.0)
 	_volume_label.text = "Volume  %d%%" % int(Settings.music_volume * 100.0)
+	_radio_check.set_pressed_no_signal(Settings.radio_enabled)
+	_radio_slider.set_value_no_signal(Settings.radio_volume * 100.0)
+	_radio_label.text = "Radio volume  %d%%" % int(Settings.radio_volume * 100.0)
 
 	var names := ["Low", "Mid", "High", "Ultra"]
 	var notes := [
@@ -346,15 +393,24 @@ func _refresh_developer() -> void:
 		GameState.engine_level, GameState.tire_level,
 	]
 	_debug_button.text = "DEBUG INFO: ON" if Settings.debug_info else "DEBUG INFO: OFF"
+	_cycle_button.text = "DAY CYCLE: %s" % Settings.day_speed_name()
+	var clock := "--:--"
+	if game != null and game.has_method("get_time_text"):
+		clock = game.get_time_text()
+	_day_label.text = "Time %s    Speed %s (24 h = %d s at 1x)" % [clock, Settings.day_speed_name(), 240]
 	_dev_panel_feedback.text = ""
 
 
 # ---------------------------------------------------------------- handlers ---
 
 func _on_reset() -> void:
+	# Always unpause first, then reset the car and restore the driving UI.
+	if visible:
+		close()
+	if get_tree().paused:
+		get_tree().paused = false
 	if game != null:
 		game.reset_car()
-	close()
 
 
 func _on_music_toggled(on: bool) -> void:
@@ -365,6 +421,16 @@ func _on_music_toggled(on: bool) -> void:
 func _on_volume_changed(value: float) -> void:
 	Settings.set_music_volume(value / 100.0)
 	_volume_label.text = "Volume  %d%%" % int(value)
+
+
+func _on_radio_toggled(on: bool) -> void:
+	Settings.set_radio_enabled(on)
+	_refresh_options()
+
+
+func _on_radio_volume_changed(value: float) -> void:
+	Settings.set_radio_volume(value / 100.0)
+	_radio_label.text = "Radio volume  %d%%" % int(value)
 
 
 func _on_graphics_pressed(index: int) -> void:
@@ -427,6 +493,19 @@ func _on_dev_debug() -> void:
 	if game != null:
 		game.apply_debug_info()
 	_refresh_developer()
+
+
+func _on_dev_day(hours: float) -> void:
+	if game != null and game.has_method("set_time_of_day"):
+		game.set_time_of_day(hours)
+	_refresh_developer()
+	_dev_panel_feedback.text = "Time set to %s." % (game.get_time_text() if game != null and game.has_method("get_time_text") else "")
+
+
+func _on_dev_cycle_speed() -> void:
+	Settings.set_day_speed_index(Settings.day_speed_index + 1)
+	_refresh_developer()
+	_dev_panel_feedback.text = "Day cycle speed: %s." % Settings.day_speed_name()
 
 
 func _on_dev_reset_save() -> void:

@@ -9,20 +9,23 @@ var hud: CanvasLayer
 var coin_field: Node3D
 var quests: Node
 var traffic: Node3D
+var radio: Node
 var pause_menu = null
 
 var environment: Environment
 var sun: DirectionalLight3D
 var fill_light: DirectionalLight3D
+var day_night: Node
+var _sky_material: ShaderMaterial
 
 # Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
 # scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x,
 # far = camera view distance, fog = fog density, smoke = drift puffs.
 const GRAPHICS_PRESETS := [
-	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 180.0, "fog": 0.0074, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22},
-	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.0, "far": 320.0, "fog": 0.0044, "smoke": 14, "beams": true, "fill": true, "ambient": 0.24},
-	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 120.0, "shadow_blur": 1.2, "far": 650.0, "fog": 0.0027, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26},
-	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 190.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28},
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 180.0, "fog": 0.0074, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.0, "far": 320.0, "fog": 0.0044, "smoke": 14, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 28.0},
+	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 120.0, "shadow_blur": 1.2, "far": 650.0, "fog": 0.0027, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 190.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
 ]
 
 
@@ -36,27 +39,25 @@ func _ready() -> void:
 	_spawn_car()
 	_build_traffic()
 	_build_camera()
+	_build_radio()
 	_build_hud()
 	_build_pause_menu()
 	_build_coins()
 	_build_quests()
+	_build_day_night()
 	_wire_challenges()
+	_wire_new_features()
 	_apply_graphics()
 	apply_debug_info()
 
 
 func _build_environment() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.20, 0.40, 0.70)
-	sky_material.sky_horizon_color = Color(0.74, 0.80, 0.88)
-	sky_material.ground_horizon_color = Color(0.38, 0.38, 0.41)
-	sky_material.ground_bottom_color = Color(0.10, 0.10, 0.11)
-	# A soft sun disc in the sky gives the light a visible direction.
-	sky_material.sun_angle_max = 14.0
-	sky_material.sun_curve = 0.12
-
+	# Lightweight sky shader: gradient, glowing sun, moon and faint stars.
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = preload("res://scripts/daynight_sky.gdshader")
 	var sky := Sky.new()
-	sky.sky_material = sky_material
+	sky.sky_material = _sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
@@ -131,11 +132,88 @@ func get_active_npc_count() -> int:
 	return 0
 
 
+func _build_day_night() -> void:
+	day_night = preload("res://scripts/DayNight.gd").new()
+	day_night.environment = environment
+	day_night.sun = sun
+	day_night.fill_light = fill_light
+	day_night.world = world
+	day_night.car = car
+	day_night.sky_material = _sky_material
+	add_child(day_night)
+
+
+## Developer panel: jump the clock to an hour (0..24).
+func set_time_of_day(hours: float) -> void:
+	if day_night != null:
+		day_night.set_time(hours)
+
+
+func get_time_hours() -> float:
+	if day_night != null:
+		return float(day_night.hour)
+	return 0.0
+
+
+## "HH:MM" for the HUD debug line and the Developer panel.
+func get_time_text() -> String:
+	var hours := get_time_hours()
+	var h := int(hours)
+	var m := int((hours - float(h)) * 60.0)
+	return "%02d:%02d" % [h, m]
+
+
 func _build_camera() -> void:
 	camera_rig = preload("res://scripts/CameraRig.gd").new()
 	add_child(camera_rig)
 	camera_rig.target = car
 	camera_rig.global_position = car.global_position + Vector3(0.0, 3.2, 8.0)
+
+
+func _build_radio() -> void:
+	radio = preload("res://scripts/CarRadio.gd").new()
+	add_child(radio)
+
+
+## Connect camera mode, radio station and flip hint to the HUD.
+func _wire_new_features() -> void:
+	if camera_rig != null and camera_rig.has_signal("mode_changed"):
+		camera_rig.mode_changed.connect(_on_camera_mode_changed)
+	if radio != null and radio.has_signal("station_changed"):
+		radio.station_changed.connect(_on_radio_station_changed)
+		if hud != null:
+			hud.set_radio_text(radio.button_text())
+	if car != null and car.has_signal("flip_hint"):
+		car.flip_hint.connect(_on_car_flip_hint)
+
+
+func _on_camera_mode_changed(_mode: int) -> void:
+	if hud != null and camera_rig != null:
+		hud.show_toast("CAMERA: %s" % camera_rig.mode_name(), 1.6)
+
+
+func _on_radio_station_changed(text: String) -> void:
+	if hud != null:
+		hud.show_toast("RADIO: %s" % text, 2.2)
+		if radio != null:
+			hud.set_radio_text(radio.button_text())
+
+
+func _on_car_flip_hint() -> void:
+	if hud != null:
+		hud.show_toast("CAR FLIPPED - TAP RESET", 2.2)
+
+
+## Cycle camera mode: Chase -> Seat -> Right -> Left.
+func cycle_camera() -> void:
+	if camera_rig != null and camera_rig.has_method("cycle_mode"):
+		camera_rig.cycle_mode()
+
+
+## Cycle radio stations: OFF -> FM 1 -> FM 2 -> FM 3 -> OFF.
+func cycle_radio() -> void:
+	if radio != null and radio.has_method("next_station"):
+		radio.next_station()
 
 
 func _build_hud() -> void:
@@ -208,18 +286,26 @@ func get_status_text() -> String:
 	if trap != "":
 		parts.append(trap)
 	if parts.is_empty():
-		return "GAS to go  |  BRAKE to stop  |  G = garage  |  R = reset"
+		# No desktop key hints on the mobile HUD.
+		return "SPEED TRAP   |   DRIFT FOR CASH   |   GARAGE PAD TO TUNE"
 	return "   |   ".join(parts)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# G toggles the garage on desktop too.
+	# Optional keyboard shortcuts (not shown on the mobile HUD).
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_G:
-			hud.toggle_garage()
-		elif event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_P:
-			if pause_menu != null:
-				pause_menu.open()
+		match event.physical_keycode:
+			KEY_G:
+				hud.toggle_garage()
+			KEY_R:
+				reset_car()
+			KEY_C:
+				cycle_camera()
+			KEY_M:
+				cycle_radio()
+			KEY_ESCAPE, KEY_P:
+				if pause_menu != null:
+					pause_menu.open()
 
 
 # --------------------------------------------------------------- pause -----
@@ -247,10 +333,23 @@ func on_pause_closed() -> void:
 		hud.set_driving_ui_visible(true)
 
 
-## Put the car back on the start position. Used by the HUD and pause menu.
+## Reset the car from the HUD button, the Pause menu or the R key.
+## Always unpauses the tree first, restores the driving UI and puts the car
+## upright above the road with zero speed.
 func reset_car() -> void:
+	if get_tree().paused:
+		get_tree().paused = false
+	if pause_menu != null and pause_menu.visible:
+		pause_menu.close()
+	if hud != null:
+		if hud.get("_panel") != null and hud._panel.visible:
+			hud.close_garage()
+		hud.set_driving_ui_visible(true)
 	if car != null:
-		car.respawn()
+		car.controls_enabled = true
+		if car.has_method("respawn"):
+			car.respawn()
+	if hud != null:
 		hud.show_toast("CAR RESET", 1.4)
 
 
@@ -269,7 +368,6 @@ func _apply_graphics() -> void:
 	var preset := clampi(int(Settings.graphics), 0, GRAPHICS_PRESETS.size() - 1)
 	var quality: Dictionary = GRAPHICS_PRESETS[preset]
 	if sun != null:
-		sun.shadow_enabled = bool(quality.shadows)
 		if bool(quality.shadows):
 			sun.directional_shadow_max_distance = float(quality.shadow_distance)
 			sun.shadow_blur = float(quality.shadow_blur)
@@ -277,11 +375,13 @@ func _apply_graphics() -> void:
 		fill_light.visible = bool(quality.fill)
 	if environment != null:
 		# Fog stays on for every preset; LOW just uses a tight fog that hides
-		# the far world and saves fill rate.
+		# the far world and saves fill rate. DayNight blends the fog colour.
 		environment.fog_enabled = true
 		environment.fog_density = float(quality.fog)
 		environment.adjustment_enabled = bool(quality.fill)
-		environment.ambient_light_energy = float(quality.ambient)
+	if day_night != null:
+		day_night.set_shadow_allowed(bool(quality.shadows))
+		day_night.set_base_ambient(float(quality.ambient))
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.scaling_3d_scale = float(quality.scale)
@@ -290,8 +390,11 @@ func _apply_graphics() -> void:
 		camera_rig.set_view_distance(float(quality.far))
 	if coin_field != null:
 		coin_field.set_beams_visible(bool(quality.beams))
-	if car != null and car.has_method("set_smoke_quality"):
-		car.set_smoke_quality(int(quality.smoke))
+	if car != null:
+		if car.has_method("set_smoke_quality"):
+			car.set_smoke_quality(int(quality.smoke))
+		if car.has_method("set_beam_range"):
+			car.set_beam_range(float(quality.get("beam_range", 28.0)))
 	if traffic != null and traffic.has_method("set_quality"):
 		traffic.set_quality(preset)
 

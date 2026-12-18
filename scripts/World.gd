@@ -50,6 +50,17 @@ var car_heading := PI
 # Small shared window patterns, made once and reused by all city buildings.
 var _facade_texture: ImageTexture
 var _glass_facade_texture: ImageTexture
+var _facade_textures: Dictionary = {}
+var _emission_textures: Dictionary = {}
+
+# Night-time switches: building window glow, street lamp heads and halos.
+var _night_building_mats: Array = []
+var _halos: Array = []
+var _lamp_material: StandardMaterial3D
+var _pole_material: StandardMaterial3D
+var _halo_material: StandardMaterial3D
+var _night_factor := -1.0
+var _ramp_count := 0
 
 
 func _ready() -> void:
@@ -65,6 +76,7 @@ func _ready() -> void:
 	_build_speed_trap()
 	_build_drift_zone()
 	_build_garage_pad()
+	_build_street_details()
 
 
 # ------------------------------------------------------------------ ground --
@@ -149,6 +161,13 @@ func _road_ribbon(points: Array, width: float, height: float = 0.08) -> void:
 	# Edge lines help read the road at speed.
 	_stripe(points, offsets, width * 0.5 - 0.45, 0.16, Color(0.52, 0.52, 0.49), false, null, height + 0.03)
 	_stripe(points, offsets, -(width * 0.5 - 0.45), 0.16, Color(0.52, 0.52, 0.49), false, null, height + 0.03)
+
+	# Concrete sidewalks outside the kerbs, along every main road.
+	var sidewalk_material := _material(Color(0.80, 0.80, 0.82), false, 0.92)
+	sidewalk_material.albedo_texture = TEX.concrete()
+	sidewalk_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_stripe(points, offsets, width * 0.5 + 1.85, 0.95, Color(1, 1, 1), false, sidewalk_material, height + 0.06)
+	_stripe(points, offsets, -(width * 0.5 + 1.85), 0.95, Color(1, 1, 1), false, sidewalk_material, height + 0.06)
 
 
 func _build_road() -> void:
@@ -423,35 +442,48 @@ func _build_walls() -> void:
 
 # ------------------------------------------------------------------- city --
 
-## Two small window patterns for the building faces: concrete grid windows and
-## glass curtain-wall panes. Each is 64 x 64 and made once, so the whole city
-## costs almost no GPU memory.
+## Four shared facade styles, each 64 x 64 and made once: glass towers,
+## concrete apartments, brick apartments and shop fronts. Each has a matching
+## emission texture (lit windows on black) for the night glow, so the whole
+## city costs almost no GPU memory.
 func _build_facade_textures() -> void:
-	var size := 64
-	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	# Concrete frame. It stays a little below white, so the paint colour of each
-	# building still shows through and the city does not wash out in the fog.
-	image.fill(Color(0.80, 0.81, 0.84))
-
-	# 4 x 4 windows, each with a dark glass pane and a thin frame.
-	var cell := size / 4
-	for row in 4:
-		for col in 4:
-			var x := col * cell + 3
-			var y := row * cell + 4
-			var w := cell - 6
-			var h := cell - 8
-			image.fill_rect(Rect2i(x, y, w, h), Color(0.30, 0.38, 0.50))
-			# A small lighter band sells the glass without extra geometry.
-			image.fill_rect(Rect2i(x, y, w, maxi(h / 4, 1)), Color(0.46, 0.56, 0.68))
-
-	image.generate_mipmaps()
-	_facade_texture = ImageTexture.create_from_image(image)
-	_glass_facade_texture = TEX.facade_glass()
+	_facade_textures = {
+		"glass": TEX.facade_glass(),
+		"concrete": TEX.facade_concrete(),
+		"brick": TEX.facade_brick(),
+		"storefront": TEX.facade_storefront(),
+	}
+	for kind in _facade_textures.keys():
+		_emission_textures[kind] = TEX.window_emission(String(kind))
+	_facade_texture = _facade_textures["concrete"]
+	_glass_facade_texture = _facade_textures["glass"]
 
 
-## 72 city buildings. Windows and roofs come from shared small textures.
-## The right side stays open for the stunt arena, and the avenues stay clear.
+## Shared facade material: albedo texture plus a matching night emission map.
+func _facade_material(style: String, colour: Color, width: float, height: float, roughness: float, metallic: float) -> StandardMaterial3D:
+	var facade := _material(colour, false, roughness, metallic)
+	facade.albedo_texture = _facade_textures[style]
+	if style == "glass":
+		facade.uv1_scale = Vector3(maxf(1.0, width / 6.0), maxf(1.0, height / 6.0), 1.0)
+	elif style == "storefront":
+		facade.uv1_scale = Vector3(maxf(1.0, width / 4.0), 1.0, 1.0)
+	else:
+		facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
+	facade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Night window glow: the emission map is all black in the day (energy 0).
+	# The energy stays low, so windows read as warm lit panes, not white walls.
+	facade.emission_enabled = true
+	facade.emission = Color(1.0, 0.74, 0.44)
+	facade.emission_texture = _emission_textures[style]
+	facade.emission_energy_multiplier = 0.0
+	var glow_energy := 0.80 if style == "storefront" else 0.50
+	_night_building_mats.append({"mat": facade, "energy": glow_energy})
+	return facade
+
+
+## 72 city buildings in four shared facade styles. Windows, roofs and night
+## glow come from small shared textures. The right side stays open for the
+## stunt arena, and the avenues stay clear.
 func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261213
@@ -469,6 +501,12 @@ func _build_city() -> void:
 		Color(1.00, 0.80, 0.25),
 	]
 	var roof_texture: ImageTexture = TEX.building_roof()
+	var helipad_material := StandardMaterial3D.new()
+	helipad_material.albedo_texture = TEX.helipad()
+	helipad_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	helipad_material.roughness = 0.85
+	helipad_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var ac_material := _material(Color(0.56, 0.57, 0.60), false, 0.7, 0.2)
 
 	var slots: Array[Vector3] = []
 	# Left block, full length.
@@ -495,6 +533,7 @@ func _build_city() -> void:
 		slots.append(Vector3(x, 0.0, HIGHWAY_Z - 52.0))
 
 	var trim_count := 0
+	var helipad_count := 0
 	for slot in slots:
 		var highway_row: bool = slot.z < -200.0
 		var width := rng.randf_range(12.0, 18.0)
@@ -502,42 +541,93 @@ func _build_city() -> void:
 		var height := rng.randf_range(8.0, 14.0) if highway_row else rng.randf_range(7.0, 30.0)
 		var colour: Color = palette[rng.randi_range(0, palette.size() - 1)]
 		colour = colour.lightened(rng.randf_range(0.0, 0.10))
+		var roughness := rng.randf_range(0.50, 0.92)
+		var metallic := rng.randf_range(0.0, 0.30)
 
-		# Each block gets its own sheen: matte concrete, glossy glass tower or a
-		# metal roof. Tall towers get the glass curtain-wall texture.
-		var facade := _material(colour, false, rng.randf_range(0.50, 0.92), rng.randf_range(0.0, 0.30))
-		if height > 18.0:
-			facade.albedo_texture = _glass_facade_texture
-			facade.uv1_scale = Vector3(maxf(1.0, width / 6.0), maxf(1.0, height / 6.0), 1.0)
+		# Pick one of the shared facade styles. Low highway blocks are shop
+		# fronts, tall towers are glass curtain walls, the rest mix brick and
+		# concrete apartments with some storefronts.
+		var style := "concrete"
+		if highway_row:
+			height = rng.randf_range(6.0, 9.5)
+			style = "storefront"
+		elif height > 18.0:
+			style = "glass"
 		else:
-			facade.albedo_texture = _facade_texture
-			facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
-		facade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			var pick := rng.randf()
+			if pick < 0.40:
+				style = "brick"
+			elif pick < 0.72:
+				style = "concrete"
+			else:
+				style = "storefront"
 
-		_solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
-		# Small roof block, so the skyline is not a row of flat tops.
+		if style == "storefront":
+			# Ground floor shop front, apartments above.
+			var ground_h: float = minf(3.8, height)
+			var ground_mat := _facade_material("storefront", colour, width, ground_h, roughness, metallic)
+			_solid_box(slot + Vector3(0.0, ground_h * 0.5, 0.0), Vector3(width, ground_h, depth), colour, ground_mat)
+			var upper_h: float = height - ground_h
+			if upper_h > 0.5:
+				var upper_style: String = "brick" if rng.randf() < 0.5 else "concrete"
+				var upper_mat := _facade_material(upper_style, colour, width, upper_h, roughness, metallic)
+				_solid_box(slot + Vector3(0.0, ground_h + upper_h * 0.5, 0.0), Vector3(width, upper_h, depth), colour, upper_mat)
+		else:
+			var facade := _facade_material(style, colour, width, height, roughness, metallic)
+			_solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
+
+		# Roof details: parapet border, gravel cap, AC unit or helipad.
 		_visual_box(
-			slot + Vector3(0.0, height + 1.2, 0.0),
-			Vector3(width * 0.45, 2.4, depth * 0.45),
-			colour.lightened(0.15)
+			slot + Vector3(0.0, height + 0.38, 0.0),
+			Vector3(width + 0.5, 0.55, depth + 0.5),
+			colour.darkened(0.12)
 		)
-		# Gravel roof cap with a concrete trim border.
 		var roof_material := _material(colour.lightened(0.22), false, 0.85, 0.05)
 		roof_material.albedo_texture = roof_texture
 		roof_material.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, depth / 5.0), 1.0)
 		roof_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_visual_box(
-			slot + Vector3(0.0, height + 0.1, 0.0),
-			Vector3(width + 0.1, 0.2, depth + 0.1),
+			slot + Vector3(0.0, height + 0.55, 0.0),
+			Vector3(width, 0.2, depth),
 			colour.lightened(0.22),
 			false,
 			roof_material
 		)
+		# Small roof block, so the skyline is not a row of flat tops.
+		_visual_box(
+			slot + Vector3(width * 0.22, height + 1.9, -depth * 0.18),
+			Vector3(width * 0.34, 2.4, depth * 0.34),
+			colour.lightened(0.15)
+		)
+		if style == "glass" and height > 21.0 and helipad_count % 2 == 0:
+			# Rooftop helipad on every other tall tower.
+			var helipad := MeshInstance3D.new()
+			var pad_mesh := QuadMesh.new()
+			pad_mesh.size = Vector2(minf(width, depth) * 0.72, minf(width, depth) * 0.72)
+			helipad.mesh = pad_mesh
+			helipad.material_override = helipad_material
+			helipad.position = slot + Vector3(-width * 0.08, height + 0.68, depth * 0.08)
+			helipad.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+			add_child(helipad)
+			helipad_count += 1
+		else:
+			# One or two AC units on the roof.
+			var units := 2 if rng.randf() < 0.5 else 1
+			for unit in units:
+				var ux: float = rng.randf_range(-width * 0.30, width * 0.30)
+				var uz: float = rng.randf_range(-depth * 0.30, -depth * 0.08)
+				_visual_box(
+					slot + Vector3(ux, height + 1.10, uz),
+					Vector3(1.7, 0.9, 1.3),
+					Color(0.56, 0.57, 0.60),
+					false,
+					ac_material
+				)
 		# Neon roof trim on every third block: a clear landmark and a colour pop.
 		if trim_count % 3 == 1 and not highway_row:
 			var neon: Color = neon_colors[rng.randi_range(0, neon_colors.size() - 1)]
 			_visual_box(
-				slot + Vector3(0.0, height + 2.5, 0.0),
+				slot + Vector3(0.0, height + 2.9, 0.0),
 				Vector3(width * 1.02, 0.22, depth * 1.02),
 				neon,
 				true,
@@ -614,6 +704,11 @@ func _build_stunt_arena() -> void:
 ## A wedge ramp. The low edge is buried in the floor, so the slope meets the
 ## ground with no step or gap. The collider is a convex hull of the same wedge,
 ## so the physics surface is exactly the painted slope.
+##
+## Every ramp mesh uses a solid, opaque, double-sided material (back-face
+## culling off), sits on the same transform as the collider, and has a
+## textured chevron deck plus concrete sides and supports so the ramp body is
+## clearly visible from a distance.
 func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
 	var width: float = size.x
 	var length: float = size.z
@@ -640,10 +735,19 @@ func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
 	var high_left_base := Vector3(-half_w, -base, high_z)
 	var high_right_base := Vector3(half_w, -base, high_z)
 	var inside := Vector3(0.0, (low_y + high_y) * 0.5 - 0.05, 0.0)
+	# Upward slope normal, used to lift the deck off the wedge slightly.
+	var dz: float = high_z - low_z
+	var slope_normal := Vector3(0.0, length, -signf(dz) * rise).normalized()
 
+	var body := StaticBody3D.new()
+	_ramp_count += 1
+	body.name = "StuntRamp%d" % _ramp_count
+
+	# 1) Solid wedge (sides, back and underside) in opaque concrete. The slope
+	# face itself is the textured deck below, so the two never fight or shadow
+	# each other.
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_quad(surface, low_left, low_right, high_right, high_left, inside)          # slope
 	_quad(surface, high_left, high_right, high_right_base, high_left_base, inside)  # back
 	_quad(surface, low_left, high_left, high_left_base, low_left_base, inside)  # side
 	_quad(surface, low_right, high_right, high_right_base, low_right_base, inside)
@@ -651,14 +755,32 @@ func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
 	_quad(surface, low_left_base, low_right_base, high_right_base, high_left_base, inside)
 	surface.generate_normals()
 
-	var body := StaticBody3D.new()
-	body.name = "StuntRamp"
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = surface.commit()
-	# Matte paint keeps the ramp colour readable instead of sky-coloured.
-	mesh_instance.material_override = _material(colour, false, 0.72, 0.0)
-	body.add_child(mesh_instance)
+	var wedge := MeshInstance3D.new()
+	wedge.name = "RampBody"
+	wedge.mesh = surface.commit()
+	var wedge_mat := _material(Color(0.66, 0.67, 0.70), false, 0.85, 0.0)
+	_force_solid(wedge_mat)
+	wedge.material_override = wedge_mat
+	wedge.visible = true
+	body.add_child(wedge)
 
+	# 2) Textured deck on the slope: bright chevrons point uphill, so the ramp
+	# reads clearly against the dark arena floor. Same transform as the body.
+	var deck := MeshInstance3D.new()
+	deck.name = "RampDeck"
+	deck.mesh = _ramp_deck_mesh(low_left, low_right, high_right, high_left, slope_normal)
+	# White albedo keeps the painted chevrons bright; the texture carries the
+	# ramp colour.
+	var deck_mat := _material(Color(1, 1, 1), false, 0.78, 0.0)
+	deck_mat.albedo_texture = TEX.ramp_deck(colour)
+	deck_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_force_solid(deck_mat)
+	deck.material_override = deck_mat
+	deck.visible = true
+	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(deck)
+
+	# 3) Collider: convex hull of the exact same wedge, at the same transform.
 	var shape := CollisionShape3D.new()
 	var hull := ConvexPolygonShape3D.new()
 	hull.points = PackedVector3Array([
@@ -668,20 +790,96 @@ func _ramp(pos: Vector3, size: Vector3, degrees: float, colour: Color) -> void:
 	shape.shape = hull
 	body.add_child(shape)
 
-	# Bright edge strip, on the slope at the top edge, so it tilts with the ramp.
+	# 4) Bright lip on the slope at the top edge.
 	var lip := MeshInstance3D.new()
+	lip.name = "RampLip"
 	var lip_mesh := BoxMesh.new()
-	lip_mesh.size = Vector3(width * 0.90, 0.08, 0.5)
+	lip_mesh.size = Vector3(width * 0.90, 0.10, 0.5)
 	lip.mesh = lip_mesh
-	lip.material_override = _material(Color(0.98, 0.92, 0.72), true, 0.5, 0.0, 0.9)
+	var lip_mat := _material(Color(0.98, 0.92, 0.72), true, 0.5, 0.0, 0.9)
+	_force_solid(lip_mat)
+	lip.material_override = lip_mat
 	var lip_z := high_z - dir * 0.4
 	var lip_y := low_y + (high_y - low_y) * ((lip_z - low_z) / (high_z - low_z))
 	lip.position = Vector3(0.0, lip_y - 0.02, lip_z)
 	lip.rotation.x = -dir * angle
+	lip.visible = true
 	body.add_child(lip)
+
+	# 5) Bright side rails along both slope edges, so the ramp outline shows
+	# from far away in every preset.
+	var rail_len := sqrt(length * length + rise * rise)
+	var rail_mat := _material(colour.lightened(0.40), false, 0.6, 0.0)
+	_force_solid(rail_mat)
+	for rail_side in [-1.0, 1.0]:
+		var rail := MeshInstance3D.new()
+		rail.name = "RampRail%s" % ("L" if rail_side < 0.0 else "R")
+		var rail_mesh := BoxMesh.new()
+		rail_mesh.size = Vector3(0.22, 0.16, rail_len)
+		rail.mesh = rail_mesh
+		rail.material_override = rail_mat
+		rail.position = Vector3(rail_side * (half_w - 0.08), (low_y + high_y) * 0.5 + 0.07, (low_z + high_z) * 0.5)
+		rail.rotation.x = -dir * angle
+		rail.visible = true
+		body.add_child(rail)
+
+	# 6) Concrete support blocks under the high end of the slope.
+	var support_mat := _material(Color(0.46, 0.47, 0.50), false, 0.9, 0.0)
+	_force_solid(support_mat)
+	for support_side in [-1.0, 1.0]:
+		var pz: float = high_z - dir * 0.9
+		var top_y: float = low_y + (high_y - low_y) * ((pz - low_z) / (high_z - low_z))
+		if top_y > 0.4:
+			var support := MeshInstance3D.new()
+			support.name = "RampSupport%s" % ("L" if support_side < 0.0 else "R")
+			var support_mesh := BoxMesh.new()
+			support_mesh.size = Vector3(0.55, top_y, 0.55)
+			support.mesh = support_mesh
+			support.material_override = support_mat
+			support.position = Vector3(support_side * (half_w - 0.55), top_y * 0.5, pz)
+			support.visible = true
+			body.add_child(support)
 
 	body.position = pos
 	add_child(body)
+
+
+## Force a ramp material to be fully solid and visible from both sides.
+func _force_solid(material: StandardMaterial3D) -> void:
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	var c: Color = material.albedo_color
+	c.a = 1.0
+	material.albedo_color = c
+
+
+## Textured quad that sits on the slope face, with UVs so the chevron texture
+## repeats along the run. Wound upward and given an explicit upward normal.
+func _ramp_deck_mesh(low_left: Vector3, low_right: Vector3, high_right: Vector3, high_left: Vector3, normal: Vector3) -> ArrayMesh:
+	var lift := normal * 0.025
+	var a := low_left + lift
+	var b := low_right + lift
+	var c := high_right + lift
+	var d := high_left + lift
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_deck_tri(surface, a, b, c, normal, Vector2(0.0, 2.5), Vector2(2.0, 2.5), Vector2(2.0, 0.0))
+	_deck_tri(surface, a, c, d, normal, Vector2(0.0, 2.5), Vector2(2.0, 0.0), Vector2(0.0, 0.0))
+	return surface.commit()
+
+
+func _deck_tri(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3, ua: Vector2, ub: Vector2, uc: Vector2) -> void:
+	var order := [a, b, c]
+	var uvs := [ua, ub, uc]
+	# Wind the triangle so (b - a) x (c - a) points along the upward normal.
+	var facing := ((order[1] - order[0]) as Vector3).cross((order[2] - order[0]) as Vector3)
+	if facing.dot(normal) < 0.0:
+		order = [a, c, b]
+		uvs = [ua, uc, ub]
+	for i in 3:
+		surface.set_normal(normal)
+		surface.set_uv(uvs[i])
+		surface.add_vertex(order[i])
 
 
 ## Add a four-corner face, split into two triangles that face outwards.
@@ -700,6 +898,143 @@ func _tri(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, inside: Vect
 		surface.add_vertex(a)
 		surface.add_vertex(b)
 		surface.add_vertex(c)
+
+
+# ------------------------------------------------------- street details --
+
+## Zebra crossings and street lights along the main roads.
+func _build_street_details() -> void:
+	_build_crosswalks()
+	_build_streetlights()
+
+
+func _build_crosswalks() -> void:
+	# Right and left loop straights (road runs along Z).
+	for z in [-30.0, 30.0]:
+		_crosswalk(Vector2(LOOP_HX, z), true, ROAD_W)
+		_crosswalk(Vector2(-LOOP_HX, z), true, ROAD_W)
+	# Top and bottom loop straights (road runs along X).
+	for x in [-20.0, 20.0]:
+		_crosswalk(Vector2(x, LOOP_HZ), false, ROAD_W)
+		_crosswalk(Vector2(x, -LOOP_HZ), false, ROAD_W)
+	# Avenue mouths near the loop.
+	_crosswalk(Vector2(NORTH_AVE_X, -62.0), true, AVE_W)
+	_crosswalk(Vector2(SOUTH_AVE_X, 62.0), true, AVE_W)
+
+
+## Painted zebra bars across a road.
+func _crosswalk(center: Vector2, bars_along_x: bool, road_width: float) -> void:
+	var paint := _material(Color(0.86, 0.86, 0.83), false, 0.68)
+	var bar_len: float = road_width * 0.82
+	for i in 7:
+		var offset := (float(i) - 3.0) * 1.15
+		var mesh := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		if bars_along_x:
+			box.size = Vector3(bar_len, 0.02, 0.48)
+			mesh.position = Vector3(center.x, 0.105, center.y + offset)
+		else:
+			box.size = Vector3(0.48, 0.02, bar_len)
+			mesh.position = Vector3(center.x + offset, 0.105, center.y)
+		mesh.mesh = box
+		mesh.material_override = paint
+		add_child(mesh)
+
+
+func _build_streetlights() -> void:
+	_pole_material = _material(Color(0.24, 0.26, 0.30), false, 0.55, 0.5)
+	_lamp_material = _material(Color(0.72, 0.68, 0.55), true, 0.4, 0.0, 0.1)
+	_halo_material = StandardMaterial3D.new()
+	_halo_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_halo_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_halo_material.albedo_texture = TEX.street_glow()
+	_halo_material.albedo_color = Color(1.0, 0.88, 0.62, 1.0)
+	_halo_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_halo_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_halo_material.billboard_keep_scale = true
+	_halo_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_halo_material.no_depth_test = false
+	_halo_material.disable_receive_shadows = true
+
+	var off := 8.35
+	# City loop: both sides of the right and left straights, and the top and
+	# bottom straights. yaw turns the arm toward the road.
+	for z in [-33.0, -11.0, 11.0, 33.0]:
+		_streetlight(Vector3(LOOP_HX + off, 0.14, z), PI)
+		_streetlight(Vector3(-(LOOP_HX + off), 0.14, z), 0.0)
+	for x in [-24.0, 0.0, 24.0]:
+		_streetlight(Vector3(x, 0.14, LOOP_HZ + off), PI * 0.5)
+		_streetlight(Vector3(x, 0.14, -(LOOP_HZ + off)), -PI * 0.5)
+	# Avenues.
+	for z in [-90.0, -160.0, -230.0, -300.0]:
+		_streetlight(Vector3(NORTH_AVE_X + off, 0.14, z), PI)
+	for z in [90.0, 170.0, 250.0, 330.0, 420.0]:
+		_streetlight(Vector3(SOUTH_AVE_X - off, 0.14, z), 0.0)
+	# Highway: one row along the south side.
+	for x in range(-800, 801, 160):
+		_streetlight(Vector3(float(x), 0.14, HIGHWAY_Z + 15.2), PI * 0.5)
+
+
+## One street light: pole, arm, emissive lamp head and a soft halo that shows
+## only at night. No real-time light is added, so the presets stay fast.
+func _streetlight(pos: Vector3, yaw: float) -> void:
+	var base := Node3D.new()
+	base.position = pos
+	base.rotation.y = yaw
+
+	var pole := MeshInstance3D.new()
+	var pole_mesh := BoxMesh.new()
+	pole_mesh.size = Vector3(0.16, 6.4, 0.16)
+	pole.mesh = pole_mesh
+	pole.material_override = _pole_material
+	pole.position = Vector3(0.0, 3.2, 0.0)
+	base.add_child(pole)
+
+	var arm := MeshInstance3D.new()
+	var arm_mesh := BoxMesh.new()
+	arm_mesh.size = Vector3(1.9, 0.12, 0.14)
+	arm.mesh = arm_mesh
+	arm.material_override = _pole_material
+	arm.position = Vector3(0.95, 6.35, 0.0)
+	base.add_child(arm)
+
+	var head := MeshInstance3D.new()
+	var head_mesh := BoxMesh.new()
+	head_mesh.size = Vector3(0.72, 0.12, 0.34)
+	head.mesh = head_mesh
+	head.material_override = _lamp_material
+	head.position = Vector3(1.82, 6.26, 0.0)
+	base.add_child(head)
+
+	var halo := MeshInstance3D.new()
+	var halo_mesh := QuadMesh.new()
+	halo_mesh.size = Vector2(3.4, 3.4)
+	halo.mesh = halo_mesh
+	halo.material_override = _halo_material
+	halo.position = Vector3(1.82, 6.15, 0.0)
+	halo.visible = false
+	base.add_child(halo)
+	_halos.append(halo)
+
+	add_child(base)
+
+
+## Day-night hook (0 = day, 1 = night): window glow, lamp heads and halos.
+func set_night(factor: float) -> void:
+	factor = clampf(factor, 0.0, 1.0)
+	if absf(factor - _night_factor) < 0.01:
+		return
+	_night_factor = factor
+	for entry in _night_building_mats:
+		var mat := entry.mat as StandardMaterial3D
+		if mat != null:
+			mat.emission_energy_multiplier = float(entry.energy) * factor
+	if _lamp_material != null:
+		_lamp_material.emission_energy_multiplier = 0.05 + 1.9 * factor
+		_lamp_material.albedo_color = Color(0.72, 0.68, 0.55).lerp(Color(1.0, 0.92, 0.72), factor)
+	var show_halos: bool = factor > 0.12
+	for halo in _halos:
+		(halo as MeshInstance3D).visible = show_halos
 
 
 ## Every place a coin can appear: 27 spots in total.

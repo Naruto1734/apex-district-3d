@@ -10,8 +10,11 @@ extends RigidBody3D
 ##   - steering done by blending the body's Y angular velocity
 ## This gives a forgiving RWD/AWD-ish feel and strong handbrake drifts.
 
+signal flip_hint
+
 var stats: Dictionary = {}
 var controls_enabled := true
+var is_upright := true
 
 # Read by the HUD, the camera and the challenges.
 var speed_kmh := 0.0
@@ -49,6 +52,25 @@ var _spin := 0.0
 var _steer_angle := 0.0
 var _reverse_hold := 0.0
 var _spawn := Transform3D()
+var _last_safe := Transform3D()
+var _safe_timer := 0.0
+var _flipped_time := 0.0
+var _flip_prompted := false
+var _cabin_hidden := false
+
+# Per-car decals: one 512 x 512 atlas gives each car its own front, rear and
+# side design. They use alpha where the garage paint shows through, so paint
+# only changes body colour. Lamps, grilles, trim and rims are never tinted.
+var _decal_material: StandardMaterial3D
+var _decal_front: MeshInstance3D
+var _decal_rear: MeshInstance3D
+var _decal_left: MeshInstance3D
+var _decal_right: MeshInstance3D
+var _front_lamp_mats: Array = []
+var _beam: SpotLight3D
+var _night_factor := 0.0
+var _beam_range := 28.0
+var audio = null
 
 
 func _ready() -> void:
@@ -72,7 +94,13 @@ func _ready() -> void:
 	apply_state()
 
 	_spawn = global_transform
+	_last_safe = _spawn
 	GameState.garage_changed.connect(apply_state)
+
+	# Car sound controller: engine, brake cue and tyre screech.
+	audio = preload("res://scripts/CarAudio.gd").new()
+	audio.car = self
+	add_child(audio)
 
 
 # --------------------------------------------------------------- building ---
@@ -109,6 +137,39 @@ func _build_body() -> void:
 	_paint.albedo_texture = TEX.car_panels()
 	_paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
+	# Decal material shared by all four body decals. The atlas changes with
+	# the current car in apply_state().
+	_decal_material = StandardMaterial3D.new()
+	_decal_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_decal_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	_decal_material.roughness = 0.32
+	_decal_material.metallic = 0.15
+	_decal_material.metallic_specular = 0.5
+	_decal_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_decal_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_decal_material.render_priority = 1
+
+	_decal_front = _make_decal_node()
+	_decal_rear = _make_decal_node()
+	_decal_rear.rotation.y = PI
+	_decal_right = _make_decal_node()
+	_decal_right.rotation.y = -PI * 0.5
+	_decal_left = _make_decal_node()
+	_decal_left.rotation.y = PI * 0.5
+
+	# Single short-range headlight beam, enabled only at night.
+	_beam = SpotLight3D.new()
+	_beam.position = Vector3(0.0, 0.42, -2.05)
+	_beam.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
+	_beam.light_color = Color(1.0, 0.95, 0.82)
+	_beam.light_energy = 0.0
+	_beam.spot_range = _beam_range
+	_beam.spot_angle = 30.0
+	_beam.spot_angle_attenuation = 0.8
+	_beam.shadow_enabled = false
+	_beam.visible = false
+	add_child(_beam)
+
 	# Chassis.
 	_body_mesh = MeshInstance3D.new()
 	var chassis := BoxMesh.new()
@@ -140,13 +201,14 @@ func _build_body() -> void:
 		light_mesh.size = Vector3(0.35, 0.14, 0.08)
 		light.mesh = light_mesh
 		var glow := StandardMaterial3D.new()
-		glow.albedo_color = Color(1.0, 0.95, 0.7)
+		glow.albedo_color = Color(1.0, 0.97, 0.86)
 		glow.emission_enabled = true
 		glow.emission = Color(1.0, 0.95, 0.7)
-		glow.emission_energy_multiplier = 2.0
+		glow.emission_energy_multiplier = 0.7
 		light.material_override = glow
 		light.position = Vector3(side * 0.62, 0.05, -2.08)
 		add_child(light)
+		_front_lamp_mats.append(glow)
 		_front_lamps.append({"node": light, "side": side})
 
 	# Two rear lamps. They glow dim red, go bright red on BRAKE, and turn white
@@ -296,9 +358,49 @@ func _build_wheels() -> void:
 			_smoke.append(smoke)
 
 
+## One MeshInstance3D for a body decal, with the shared decal material.
+func _make_decal_node() -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.material_override = _decal_material
+	node.visible = true
+	add_child(node)
+	return node
+
+
+## Flat quad in local XY, facing -Z, with UVs inside one atlas quadrant.
+func _decal_quad_mesh(rect: Rect2, w: float, h: float) -> ArrayMesh:
+	var hw := w * 0.5
+	var hh := h * 0.5
+	var u0 := rect.position.x
+	var v0 := rect.position.y
+	var u1 := rect.end.x
+	var v1 := rect.end.y
+	var verts := PackedVector3Array([
+		Vector3(-hw, hh, 0.0), Vector3(hw, hh, 0.0), Vector3(hw, -hh, 0.0),
+		Vector3(-hw, hh, 0.0), Vector3(hw, -hh, 0.0), Vector3(-hw, -hh, 0.0),
+	])
+	var uvs := PackedVector2Array([
+		Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1),
+		Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1),
+	])
+	var normals := PackedVector3Array([
+		Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1),
+		Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1),
+	])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 ## Re-read cash upgrades and paint. Called when the garage changes something.
 func apply_state() -> void:
 	stats = GameState.get_stats()
+	var index := clampi(GameState.current_car, 0, 6)
 	var size: Vector3 = stats.body_size
 	if _shape != null and _shape.shape is BoxShape3D:
 		_shape.shape.size = Vector3(size.x, 0.8, size.z)
@@ -309,6 +411,24 @@ func apply_state() -> void:
 			mesh.size = Vector3(size.x, size.y, size.z)
 		_body_mesh.position.y = BODY_Y
 	var top: float = BODY_Y + size.y * 0.5
+
+	# Per-car decal atlas and mesh sizes. Paint only touches the body above.
+	if _decal_material != null:
+		var atlas: ImageTexture = TEX.car_atlas(index)
+		_decal_material.albedo_texture = atlas
+		var face_h: float = size.y * 0.94
+		if _decal_front != null:
+			_decal_front.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "front"), size.x * 0.99, face_h)
+			_decal_front.position = Vector3(0.0, BODY_Y, -(size.z * 0.5 + 0.008))
+		if _decal_rear != null:
+			_decal_rear.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "rear"), size.x * 0.99, face_h)
+			_decal_rear.position = Vector3(0.0, BODY_Y, size.z * 0.5 + 0.008)
+		if _decal_right != null:
+			_decal_right.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "side"), size.z * 0.99, face_h)
+			_decal_right.position = Vector3(size.x * 0.5 + 0.008, BODY_Y, 0.0)
+		if _decal_left != null:
+			_decal_left.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "side"), size.z * 0.99, face_h)
+			_decal_left.position = Vector3(-(size.x * 0.5 + 0.008), BODY_Y, 0.0)
 
 	# Cabin shape and position give each car its own silhouette.
 	var cabin_size: Vector3 = stats.get("cabin_size", Vector3(1.55, 0.55, 1.9))
@@ -342,7 +462,28 @@ func apply_state() -> void:
 		hub.position = Vector3(x, 0.0, z)
 
 	if _rim_material != null:
+		_rim_material.albedo_texture = TEX.car_rim(index)
 		_rim_material.albedo_color = stats.get("rim", Color(0.85, 0.87, 0.90))
+
+
+## Graphics preset hook: length of the short-range headlight beam.
+func set_beam_range(range_m: float) -> void:
+	_beam_range = maxf(range_m, 8.0)
+	if _beam != null:
+		_beam.spot_range = _beam_range
+
+
+## Day-night hook: glow the headlights and turn on one short-range beam.
+func set_night(factor: float) -> void:
+	_night_factor = clampf(factor, 0.0, 1.0)
+	if _beam != null:
+		_beam.visible = _night_factor > 0.05
+		_beam.light_energy = 2.6 * _night_factor
+		_beam.spot_range = _beam_range
+	for mat in _front_lamp_mats:
+		var lamp_mat := mat as StandardMaterial3D
+		if lamp_mat != null:
+			lamp_mat.emission_energy_multiplier = 0.7 + 2.8 * _night_factor
 
 
 ## Graphics preset hook: fewer smoke puffs on low settings (0 turns smoke off).
@@ -379,6 +520,24 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var brake: float = Controls.brake if controls_enabled else 0.0
 	var steer_in: float = Controls.steer if controls_enabled else 0.0
 	var handbrake: bool = Controls.handbrake and controls_enabled
+
+	# Upside-down check: on its roof the car gets no drive, steering, brake or
+	# drift force. It only scrubs off sliding and spin, so it cannot drive on
+	# its roof. Reset or the auto-flip puts it back on its wheels.
+	var upright: bool = global_transform.basis.y.y > 0.35
+	is_upright = upright
+	if not upright:
+		throttle = 0.0
+		brake = 0.0
+		steer_in = 0.0
+		handbrake = false
+		is_drifting = false
+		slip_speed = absf(lateral_speed)
+		wheelspin = 0.0
+		var flat_velocity := Vector3(velocity.x, 0.0, velocity.z)
+		state.linear_velocity -= flat_velocity * clampf(2.4 * delta, 0.0, 1.0)
+		state.angular_velocity = state.angular_velocity.lerp(Vector3.ZERO, clampf(1.6 * delta, 0.0, 1.0))
+		return
 
 	slip_speed = absf(lateral_speed)
 	is_drifting = _grounded and slip_speed > 2.5 and absf(forward_speed) > 5.0
@@ -496,11 +655,34 @@ func _physics_process(delta: float) -> void:
 
 	_update_lamps(rolling)
 
-	# Manual reset (R) and a safety net if the car leaves the arena.
-	if Input.is_physical_key_pressed(KEY_R):
-		respawn()
+	_update_flip_state(delta)
+	# Safety net if the car leaves the map.
 	if global_position.y < -12.0:
 		respawn()
+
+
+## Stuck-on-roof handling: after 2 seconds flipped and nearly stopped, ask the
+## HUD for a "Tap Reset" hint. After 3.4 seconds, flip the car back upright.
+func _update_flip_state(delta: float) -> void:
+	var upright: bool = global_transform.basis.y.y > 0.35
+	is_upright = upright
+	if upright:
+		_flipped_time = 0.0
+		_flip_prompted = false
+		_safe_timer += delta
+		if _grounded and _safe_timer >= 0.4 and global_position.y < 12.0:
+			_safe_timer = 0.0
+			_last_safe = global_transform
+		return
+	if linear_velocity.length() < 2.0:
+		_flipped_time += delta
+	else:
+		_flipped_time = maxf(_flipped_time - delta, 0.0)
+	if _flipped_time >= 2.0 and not _flip_prompted:
+		_flip_prompted = true
+		flip_hint.emit()
+	if _flipped_time >= 3.4:
+		flip_upright()
 
 
 ## Rear lamp feedback: red on brake or handbrake, white on reverse, dim otherwise.
@@ -525,9 +707,101 @@ func _update_lamps(forward_speed: float) -> void:
 			mat.albedo_color = Color(0.45, 0.06, 0.05)
 
 
-func respawn() -> void:
-	global_transform = _spawn
+## Yaw angle from a basis (heading around Y), so a reset keeps the direction
+## the car is facing while making it fully upright.
+func _yaw_from_basis(basis: Basis) -> float:
+	var forward := -basis.z
+	forward.y = 0.0
+	if forward.length() < 0.01:
+		forward = basis.x
+		forward.y = 0.0
+	if forward.length() < 0.01:
+		return 0.0
+	forward = forward.normalized()
+	return atan2(-forward.x, -forward.z)
+
+
+## Put the flipped car back on its wheels in place, lifted clear of the floor.
+func flip_upright() -> void:
+	var yaw := _yaw_from_basis(global_transform.basis)
+	var pos := global_position
+	pos.y = maxf(pos.y, 0.0) + 1.3
+	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	sleeping = false
+	_flipped_time = 0.0
+	_flip_prompted = false
+	_reverse_hold = 0.0
+	_steer_angle = 0.0
+	_apply_touch_cleanup()
+
+
+func _apply_touch_cleanup() -> void:
+	slip_speed = 0.0
+	wheelspin = 0.0
+	is_drifting = false
+	for smoke in _smoke:
+		var particles := smoke as CPUParticles3D
+		if particles != null:
+			particles.emitting = false
+
+
+## Seat camera hook: hide the cabin box in Seat mode so the lens is clear.
+func set_cabin_hidden(hidden: bool) -> void:
+	if _cabin_hidden == hidden:
+		return
+	_cabin_hidden = hidden
+	if _cabin != null:
+		_cabin.visible = not hidden
+
+
+## Clean reset. Keeps the current road position when it is safe, or moves to
+## the last safe spot / spawn when stuck or out of bounds. The car always ends
+## upright (yaw only), lifted about 1.3 m above the floor, with zero speed.
+## True if a small sphere above `pos` is free of buildings, crates and walls.
+func _position_clear(pos: Vector3) -> bool:
+	if not is_inside_tree():
+		return true
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.85
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), pos + Vector3(0.0, 1.3, 0.0))
+	params.collision_mask = 1
+	params.collide_with_bodies = true
+	params.collide_with_areas = false
+	params.exclude = [get_rid()]
+	return space.intersect_shape(params, 1).is_empty()
+
+
+func respawn() -> void:
+	var yaw := _yaw_from_basis(global_transform.basis)
+	var pos := global_position
+	var out_of_bounds: bool = pos.y < -3.0 or absf(pos.x) > 990.0 or absf(pos.z) > 990.0
+	# If the car sits inside a building or wall, fall back to the last safe spot.
+	if not out_of_bounds and not _position_clear(pos):
+		out_of_bounds = true
+	if out_of_bounds:
+		if _last_safe != Transform3D():
+			pos = _last_safe.origin
+			yaw = _yaw_from_basis(_last_safe.basis)
+		else:
+			pos = _spawn.origin
+			yaw = _yaw_from_basis(_spawn.basis)
+	pos.y = maxf(pos.y, 0.0) + 1.3
+	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	sleeping = false
 	_spin = 0.0
 	_reverse_hold = 0.0
+	_steer_angle = 0.0
+	_flipped_time = 0.0
+	_flip_prompted = false
+	_safe_timer = 0.0
+	is_upright = true
+	_apply_touch_cleanup()

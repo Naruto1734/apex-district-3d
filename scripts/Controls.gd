@@ -18,8 +18,9 @@ var touch_brake := false
 var touch_handbrake := false
 
 
-func _process(_delta: float) -> void:
-	# Keyboard fallback, mainly for desktop testing.
+func _process(delta: float) -> void:
+	# Keyboard fallback, mainly for desktop testing. The mobile HUD hides
+	# these key hints; the touch pads write the touch_* flags above.
 	var left: bool = touch_steer_left or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
 	var right: bool = touch_steer_right or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
 	var gas: bool = touch_throttle or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
@@ -27,7 +28,12 @@ func _process(_delta: float) -> void:
 
 	handbrake = touch_handbrake or Input.is_physical_key_pressed(KEY_SPACE)
 
-	steer = (1.0 if right else 0.0) - (1.0 if left else 0.0)
+	# Smooth steering: eases in, and auto-centers on release.
+	var steer_target: float = (1.0 if right else 0.0) - (1.0 if left else 0.0)
+	if steer_target == 0.0:
+		steer = move_toward(steer, 0.0, delta * 9.0)
+	else:
+		steer = move_toward(steer, steer_target, delta * 5.5)
 	throttle = 1.0 if gas else 0.0
 	brake = 1.0 if back else 0.0
 
