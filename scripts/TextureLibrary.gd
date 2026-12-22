@@ -518,13 +518,27 @@ static func car_rim(index: int) -> ImageTexture:
 
 static func _car_spec(index: int) -> Dictionary:
 	var specs: Array = [
-		{"head": "twin_round", "tail": "quad_round", "grille": "wide", "vent": "none", "spokes": 6, "twist": false, "bumper": "splitter"},
-		{"head": "slim_oval", "tail": "dual_round", "grille": "narrow", "vent": "front_fender", "spokes": 5, "twist": false, "bumper": "curved"},
-		{"head": "tri_bar", "tail": "triple_vertical", "grille": "big", "vent": "hood", "spokes": 5, "twist": false, "bumper": "wide"},
-		{"head": "rect_clear", "tail": "rect_red", "grille": "hex", "vent": "scoop", "spokes": 6, "twist": false, "bumper": "fog"},
-		{"head": "quad_round", "tail": "round_quad", "grille": "mid", "vent": "side_vent", "spokes": 5, "twist": false, "bumper": "wide"},
-		{"head": "oval", "tail": "light_bar", "grille": "none", "vent": "side_intake", "spokes": 5, "twist": true, "bumper": "intakes"},
-		{"head": "rect_popup", "tail": "rect_split", "grille": "slats", "vent": "door_trim", "spokes": 8, "twist": false, "bumper": "black"},
+		# 0 - 2023 Nissan Z Performance: silver with red slashes.
+		{"head": "slim_oval", "tail": "dual_round", "grille": "wide", "vent": "hood", "spokes": 5, "twist": false, "bumper": "splitter",
+			"livery": {"style": "slash", "primary": Color(0.80, 0.10, 0.12), "secondary": Color(0.96, 0.96, 0.98), "number": "23", "sponsor": "APEX"}},
+		# 1 - 1997 Mazda RX-7 Type RS: orange with blue and yellow touge livery.
+		{"head": "slim_oval", "tail": "dual_round", "grille": "narrow", "vent": "front_fender", "spokes": 5, "twist": false, "bumper": "curved",
+			"livery": {"style": "touge", "primary": Color(0.10, 0.42, 0.82), "secondary": Color(0.98, 0.82, 0.20), "number": "07", "sponsor": "TOUGE"}},
+		# 2 - 2024 Ford Mustang Dark Horse: blue with black and yellow bands.
+		{"head": "tri_bar", "tail": "triple_vertical", "grille": "big", "vent": "hood", "spokes": 5, "twist": false, "bumper": "wide",
+			"livery": {"style": "muscle", "primary": Color(0.07, 0.07, 0.09), "secondary": Color(0.95, 0.78, 0.12), "number": "24", "sponsor": "DARK HORSE"}},
+		# 3 - 2022 Subaru WRX STI: white with blue and yellow rally livery.
+		{"head": "rect_clear", "tail": "rect_red", "grille": "hex", "vent": "scoop", "spokes": 6, "twist": false, "bumper": "fog",
+			"livery": {"style": "rally", "primary": Color(0.14, 0.34, 0.80), "secondary": Color(0.96, 0.80, 0.15), "number": "55", "sponsor": "RALLY"}},
+		# 4 - 2020 Toyota GR Supra 3.0: red with black street slash.
+		{"head": "quad_round", "tail": "round_quad", "grille": "mid", "vent": "side_vent", "spokes": 5, "twist": false, "bumper": "wide",
+			"livery": {"style": "street", "primary": Color(0.07, 0.07, 0.09), "secondary": Color(0.88, 0.12, 0.10), "number": "90", "sponsor": "GR"}},
+		# 5 - 2023 Porsche 911 Turbo S: silver with blue GT wedge.
+		{"head": "oval", "tail": "light_bar", "grille": "none", "vent": "side_intake", "spokes": 5, "twist": true, "bumper": "intakes",
+			"livery": {"style": "gt", "primary": Color(0.10, 0.24, 0.56), "secondary": Color(0.96, 0.96, 0.98), "number": "91", "sponsor": "GT"}},
+		# 6 - 1986 Toyota Sprinter Trueno: panda two-tone with "86".
+		{"head": "rect_popup", "tail": "rect_split", "grille": "slats", "vent": "door_trim", "spokes": 8, "twist": false, "bumper": "black",
+			"livery": {"style": "panda", "primary": Color(0.07, 0.07, 0.09), "secondary": Color(0.96, 0.96, 0.95), "number": "86", "sponsor": "TRUENO"}},
 	]
 	return specs[clampi(index, 0, specs.size() - 1)]
 
@@ -665,6 +679,8 @@ static func _draw_car_front(image: Image, index: int) -> void:
 			_se_circle(image, ox, oy, 22, 150, 12, mid)
 			_se_circle(image, ox, oy, 234, 150, 12, mid)
 
+	_draw_livery_front(image, ox, oy, index)
+
 
 static func _draw_car_rear(image: Image, index: int) -> void:
 	var ox := 256
@@ -743,6 +759,8 @@ static func _draw_car_rear(image: Image, index: int) -> void:
 			_se_rect(image, ox, oy, 197, 107, 40, 22, red)
 			_se_rect(image, ox, oy, 169, 107, 26, 22, amber)
 
+	_draw_livery_rear(image, ox, oy, index)
+
 
 static func _draw_car_side(image: Image, index: int) -> void:
 	var ox := 0
@@ -782,7 +800,8 @@ static func _draw_car_side(image: Image, index: int) -> void:
 			_se_rect(image, ox, oy, 210, 150, 34, 22, mid)
 		"scoop":
 			_se_rect(image, ox, oy, 12, 144, 40, 26, mid)
-		# Mirror cap hint near the A-pillar.
+	_draw_livery_side(image, ox, oy, index)
+	# Mirror cap hint near the A-pillar.
 	_se_rect(image, ox, oy, 66, 70, 18, 10, trim)
 
 
@@ -814,6 +833,172 @@ static func _draw_car_rim_quadrant(image: Image, index: int) -> void:
 				else:
 					col = Color(0.86, 0.87, 0.90, 1.0)
 			image.set_pixel(ox + x, oy + y, col)
+
+
+
+## ---------------------------------------------------------- liveries -------
+## Each car gets a Forza Horizon-style wrap in its atlas: coloured slashes or
+## bands on the sides, a racing number roundel, sponsor text and accent
+## strips on the bumpers. Everything is drawn in code with alpha pixels, so the
+## garage paint still shows through.
+
+const LIVERY_GLYPHS: Dictionary = {
+	"A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+	"C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+	"D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+	"E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+	"G": ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+	"H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+	"I": ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+	"K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+	"L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+	"M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+	"N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+	"O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+	"P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+	"R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+	"S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+	"T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+	"U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+	"Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+	"0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+	"1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+	"2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+	"3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+	"4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+	"5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+	"6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+	"7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+	"8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+	"9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+}
+
+
+## Pixel text width in pixels for a scale.
+static func _se_text_width(text: String, scale: int) -> int:
+	return maxi(text.length() * (6 * scale) - scale, 0)
+
+
+## Draw uppercase pixel text at (x, y) in the quadrant at ox, oy.
+static func _se_text(image: Image, ox: int, oy: int, x: int, y: int, text: String, scale: int, colour: Color) -> void:
+	var cursor: int = x
+	for ch in text.to_upper():
+		if ch != " " and LIVERY_GLYPHS.has(ch):
+			var rows: Array = LIVERY_GLYPHS[ch]
+			for ry in 7:
+				var row: String = rows[ry]
+				for rx in 5:
+					if row[rx] == "1":
+						_se_rect(image, ox, oy, cursor + rx * scale, y + ry * scale, scale, scale, colour)
+		cursor += 6 * scale
+
+
+## Centred pixel text with a dark backing box, so it reads on any paint colour.
+static func _se_badge_text(image: Image, ox: int, oy: int, centre_x: int, y: int, text: String, scale: int, colour: Color, backing: Color) -> void:
+	var w: int = _se_text_width(text, scale)
+	var x: int = centre_x - w / 2
+	_se_rect(image, ox, oy, x - 3, y - 2, w + 6, 7 * scale + 4, backing)
+	_se_text(image, ox, oy, x, y, text, scale, colour)
+
+
+## Filled diagonal band from (x0, y0) to (x1, y1) with horizontal thickness.
+static func _se_slash(image: Image, ox: int, oy: int, x0: int, y0: int, x1: int, y1: int, thickness: int, colour: Color) -> void:
+	var steps: int = maxi(maxi(absi(y1 - y0), absi(x1 - x0)), 1)
+	for step in steps + 1:
+		var t: float = float(step) / float(steps)
+		var cx: int = int(round(float(x0) + (float(x1 - x0) * t)))
+		var cy: int = int(round(float(y0) + (float(y1 - y0) * t)))
+		_se_rect(image, ox, oy, cx - thickness / 2, cy, thickness, 1, colour)
+
+
+## Round racing number plate.
+static func _se_roundel(image: Image, ox: int, oy: int, cx: int, cy: int, r: int, disc: Color, ring: Color, number: String, num_colour: Color) -> void:
+	_se_circle(image, ox, oy, cx, cy, r, ring)
+	_se_circle(image, ox, oy, cx, cy, r - 4, disc)
+	var scale: int = 2 if number.length() <= 2 else 1
+	var w: int = _se_text_width(number, scale)
+	_se_text(image, ox, oy, cx - w / 2, cy - (7 * scale) / 2, number, scale, num_colour)
+
+
+static func _draw_livery_side(image: Image, ox: int, oy: int, index: int) -> void:
+	var spec := _car_spec(index)
+	var liv: Dictionary = spec.livery
+	var prim: Color = liv.primary
+	var sec: Color = liv.secondary
+	var number: String = String(liv.number)
+	var sponsor: String = String(liv.sponsor)
+	var dark := Color(0.07, 0.07, 0.09, 1.0)
+	var white := Color(0.96, 0.96, 0.97, 1.0)
+	match String(liv.style):
+		"slash":
+			_se_slash(image, ox, oy, 34, 208, 100, 34, 42, prim)
+			_se_slash(image, ox, oy, 90, 216, 154, 44, 12, sec)
+			_se_rect(image, ox, oy, 0, 188, 256, 8, prim)
+			_se_roundel(image, ox, oy, 206, 100, 27, sec, prim, number, dark)
+			_se_badge_text(image, ox, oy, 150, 158, sponsor, 2, white, Color(0.05, 0.05, 0.07, 0.72))
+		"touge":
+			_se_rect(image, ox, oy, 44, 150, 212, 40, prim)
+			_se_rect(image, ox, oy, 44, 143, 212, 7, sec)
+			_se_slash(image, ox, oy, 44, 150, 18, 190, 30, prim)
+			_se_roundel(image, ox, oy, 208, 96, 27, sec, prim, number, dark)
+			_se_badge_text(image, ox, oy, 140, 160, sponsor, 2, white, Color(0.05, 0.05, 0.07, 0.5))
+		"muscle":
+			_se_rect(image, ox, oy, 0, 58, 256, 78, prim)
+			_se_rect(image, ox, oy, 0, 68, 256, 15, sec)
+			_se_rect(image, ox, oy, 0, 94, 256, 15, sec)
+			_se_roundel(image, ox, oy, 204, 170, 25, white, prim, number, dark)
+			_se_badge_text(image, ox, oy, 100, 160, sponsor, 2, sec, Color(0.05, 0.05, 0.07, 0.85))
+		"rally":
+			_se_rect(image, ox, oy, 0, 148, 256, 44, prim)
+			_se_rect(image, ox, oy, 0, 140, 256, 8, sec)
+			_se_rect(image, ox, oy, 0, 28, 48, 114, prim)
+			_se_rect(image, ox, oy, 48, 40, 10, 90, sec)
+			_se_roundel(image, ox, oy, 210, 96, 26, sec, prim, number, dark)
+			_se_badge_text(image, ox, oy, 142, 160, sponsor, 2, white, Color(0.05, 0.05, 0.07, 0.5))
+		"street":
+			_se_slash(image, ox, oy, 16, 202, 150, 84, 48, prim)
+			_se_slash(image, ox, oy, 88, 216, 190, 108, 9, sec)
+			_se_rect(image, ox, oy, 168, 152, 88, 30, prim)
+			_se_roundel(image, ox, oy, 212, 92, 26, sec, prim, number, white)
+			_se_badge_text(image, ox, oy, 212, 160, sponsor, 2, white, Color(0.05, 0.05, 0.07, 0.5))
+		"gt":
+			_se_slash(image, ox, oy, 132, 208, 262, 118, 66, prim)
+			_se_slash(image, ox, oy, 86, 208, 216, 118, 8, sec)
+			_se_roundel(image, ox, oy, 46, 98, 24, white, prim, number, prim)
+			_se_badge_text(image, ox, oy, 170, 162, sponsor, 2, white, Color(0.05, 0.05, 0.07, 0.5))
+		_:
+			# panda: black rocker panel and a white pinstripe.
+			_se_rect(image, ox, oy, 0, 150, 256, 42, prim)
+			_se_rect(image, ox, oy, 0, 143, 256, 7, sec)
+			_se_roundel(image, ox, oy, 204, 92, 25, white, prim, number, dark)
+			_se_text(image, ox, oy, 96, 159, sponsor, 2, white)
+
+
+static func _draw_livery_front(image: Image, ox: int, oy: int, index: int) -> void:
+	var spec := _car_spec(index)
+	var liv: Dictionary = spec.livery
+	var prim: Color = liv.primary
+	var sec: Color = liv.secondary
+	# Accent lip under the bumper and a small badge on the nose.
+	_se_rect(image, ox, oy, 0, 236, 256, 11, prim)
+	_se_rect(image, ox, oy, 0, 247, 256, 4, sec)
+	var white := Color(0.96, 0.96, 0.97, 1.0)
+	_se_badge_text(image, ox, oy, 128, 152, "APEX DISTRICT", 1, white, Color(0.05, 0.05, 0.07, 0.78))
+	# Small racing number on the right corner of the bumper.
+	_se_roundel(image, ox, oy, 228, 170, 17, sec, prim, String(liv.number), Color(0.07, 0.07, 0.09, 1.0))
+
+
+static func _draw_livery_rear(image: Image, ox: int, oy: int, index: int) -> void:
+	var spec := _car_spec(index)
+	var liv: Dictionary = spec.livery
+	var prim: Color = liv.primary
+	var sec: Color = liv.secondary
+	# Accent strip between the lights and the number plate, plus a trunk badge.
+	_se_rect(image, ox, oy, 28, 150, 200, 12, prim)
+	_se_rect(image, ox, oy, 28, 162, 200, 4, sec)
+	var white := Color(0.96, 0.96, 0.97, 1.0)
+	_se_badge_text(image, ox, oy, 128, 46, String(liv.sponsor), 2, sec, Color(0.05, 0.05, 0.07, 0.78))
+	_se_roundel(image, ox, oy, 42, 56, 20, white, prim, String(liv.number), Color(0.07, 0.07, 0.09, 1.0))
 
 
 static func _se_rect(image: Image, ox: int, oy: int, x: int, y: int, w: int, h: int, colour: Color) -> void:

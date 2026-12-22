@@ -21,13 +21,16 @@ var paint_colors: Array = [
 ]
 
 
-# Seven real-name cars. Values are arcade numbers, not real physics.
+# Seven real-name cars in the style of a Forza Horizon roster. Values are
+# arcade numbers, not real physics.
 # Index 0 is the free starter car; the others are bought in the garage.
 # Visual keys (cabin_size, cabin_z, stripe, spoiler, rim) give each car its own
 # shape. Paint colours and upgrades still apply on top of them.
 var cars: Array = [
 	{
-		"name": "Nissan Skyline GT-R R34",
+		"name": "2023 Nissan Z Performance",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 0.90,   # rpm tone shift for this car
 		"price": 1500,
 		"drivetrain": "AWD",   # AWD = planted; RWD = slides under power
 		"accel": 13.0,          # forward acceleration in m/s^2
@@ -42,10 +45,12 @@ var cars: Array = [
 		"stripe": Color(0.92, 0.94, 0.98),
 		"spoiler": true,
 		"rim": Color(0.72, 0.74, 0.80),
-		"color": Color(0.72, 0.76, 0.82),
+		"color": Color(0.86, 0.88, 0.92),
 	},
 	{
-		"name": "Mazda RX-7 FD",
+		"name": "1997 Mazda RX-7 Type RS",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 1.16,   # rpm tone shift for this car
 		"price": 4000,
 		"drivetrain": "RWD",
 		"accel": 17.0,
@@ -60,10 +65,12 @@ var cars: Array = [
 		"stripe": Color(0.10, 0.10, 0.12),
 		"spoiler": true,
 		"rim": Color(0.86, 0.87, 0.90),
-		"color": Color(0.96, 0.44, 0.12),
+		"color": Color(0.95, 0.42, 0.10),
 	},
 	{
-		"name": "Ford Mustang GT",
+		"name": "2024 Ford Mustang Dark Horse",
+		"engine": "v8",          # sound set: "v8" or "i4"
+		"engine_pitch": 1.00,   # rpm tone shift for this car
 		"price": 6000,
 		"drivetrain": "RWD",
 		"accel": 19.0,
@@ -78,10 +85,12 @@ var cars: Array = [
 		"stripe": Color(0.96, 0.96, 0.96),
 		"spoiler": false,
 		"rim": Color(0.20, 0.20, 0.22),
-		"color": Color(0.18, 0.26, 0.55),
+		"color": Color(0.12, 0.20, 0.46),
 	},
 	{
-		"name": "Subaru Impreza WRX STI",
+		"name": "2022 Subaru WRX STI",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 0.98,   # rpm tone shift for this car
 		"price": 8500,
 		"drivetrain": "AWD",
 		"accel": 18.5,
@@ -96,10 +105,12 @@ var cars: Array = [
 		"stripe": Color(0.10, 0.28, 0.75),
 		"spoiler": true,
 		"rim": Color(0.86, 0.72, 0.20),
-		"color": Color(0.90, 0.93, 0.90),
+		"color": Color(0.92, 0.94, 0.95),
 	},
 	{
-		"name": "Toyota Supra MK4",
+		"name": "2020 Toyota GR Supra 3.0",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 0.88,   # rpm tone shift for this car
 		"price": 12000,
 		"drivetrain": "RWD",
 		"accel": 21.0,
@@ -114,10 +125,12 @@ var cars: Array = [
 		"stripe": Color(0.06, 0.06, 0.07),
 		"spoiler": true,
 		"rim": Color(0.76, 0.77, 0.81),
-		"color": Color(0.55, 0.25, 0.75),
+		"color": Color(0.78, 0.10, 0.12),
 	},
 	{
-		"name": "Porsche 911 Turbo",
+		"name": "2023 Porsche 911 Turbo S",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 0.92,   # rpm tone shift for this car
 		"price": 20000,
 		"drivetrain": "AWD",
 		"accel": 24.0,
@@ -132,10 +145,12 @@ var cars: Array = [
 		"stripe": Color(0.95, 0.80, 0.20),
 		"spoiler": true,
 		"rim": Color(0.90, 0.90, 0.92),
-		"color": Color(0.15, 0.75, 0.78),
+		"color": Color(0.66, 0.70, 0.76),
 	},
 	{
-		"name": "Toyota Sprinter Trueno AE86",
+		"name": "1986 Toyota Sprinter Trueno",
+		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine_pitch": 1.10,   # rpm tone shift for this car
 		"price": 30000,
 		"drivetrain": "RWD",
 		"accel": 23.0,
@@ -150,7 +165,7 @@ var cars: Array = [
 		"stripe": Color(0.08, 0.08, 0.09),
 		"spoiler": false,
 		"rim": Color(0.80, 0.80, 0.82),
-		"color": Color(1.00, 0.72, 0.15),
+		"color": Color(0.95, 0.95, 0.93),
 	},
 ]
 

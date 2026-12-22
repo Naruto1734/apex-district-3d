@@ -1,21 +1,39 @@
 extends Node
-## Car sound controller: engine, brake and tyre screech.
+## Car sound controller: layered engine, gear shifts, brake and tyre screech.
 ##
-## All sounds are small 11025 Hz mono loops built in code, so the project keeps
-## no audio files and the memory cost stays tiny on phones. The engine pitch
-## and volume follow speed and throttle, the brake cue plays on hard braking
-## and on a lift-off, and the tyre screech fades in and out with the slide.
-## Options > Music and audio toggle and the volume slider control this too.
+## Engine: four real loop layers (850, 2000, 3500 and 5500 rpm) of a V8 or a
+## four-cylinder, from the CC0 "GW Originals: Engine Loops" pack in
+## res://audio/engine/. The controller simulates a 5-speed gearbox with speed
+## and throttle, then crossfades the two nearest rpm layers, so the engine
+## climbs and drops on every shift. A start sound plays at spawn and Reset.
+## If the files are missing, a small code-made loop is used instead.
+##
+## Tyre screech, brake noise and gear blips are short, small loops/noises made
+## in code. Options > Music & audio toggle and the volume slider control all of
+## it, and the Pause menu pauses it.
+
+const ENGINE_DIR := "res://audio/engine/"
+const LAYER_RPMS: Array = [850.0, 2000.0, 3500.0, 5500.0]
+const GEAR_SHIFTS: Array = [0.14, 0.30, 0.50, 0.74]   # speed fraction of 5 gears
 
 var car = null
 
-var _engine: AudioStreamPlayer
+var _layers: Array = []          # 4 AudioStreamPlayer (rpm layers)
+var _layer_ready: Array = []     # bool per layer
+var _start_player: AudioStreamPlayer
 var _screech: AudioStreamPlayer
 var _brake: AudioStreamPlayer
 var _downshift: AudioStreamPlayer
+var _blip: AudioStreamPlayer
 
+var _engine_kind := ""
+var _started := false
 var _gain := 1.0
 var _screech_level := 0.0
+var _rpm := 0.10
+var _gear := 0
+var _shift_cut := 0.0
+var _start_cut := 0.0
 var _was_braking := false
 var _was_throttle := false
 var _brake_cooldown := 0.0
@@ -25,23 +43,25 @@ var _paused := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	_engine = _make_player(_build_engine(), true)
-	_screech = _make_player(_build_screech(), true)
-	_brake = _make_player(_build_brake(), false)
-	_downshift = _make_player(_build_downshift(), false)
+	for i in LAYER_RPMS.size():
+		_layers.append(_make_player(null, "Master"))
+		_layer_ready.append(false)
+	_start_player = _make_player(null, "Master")
+	_screech = _make_player(_build_screech(), "Master")
+	_brake = _make_player(_build_brake(), "Master")
+	_downshift = _make_player(_build_downshift(), "Master")
+	_blip = _make_player(_build_blip(), "Master")
 	if not Settings.music_changed.is_connected(_apply_settings):
 		Settings.music_changed.connect(_apply_settings)
 	_apply_settings()
-	if _engine.stream != null and _gain > 0.0:
-		_engine.play()
 	if _screech.stream != null and _gain > 0.0:
 		_screech.play()
 
 
-func _make_player(stream: AudioStream, loop: bool) -> AudioStreamPlayer:
+func _make_player(stream: AudioStream, bus: String) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
-	player.bus = "Master"
+	player.bus = bus
 	player.volume_db = -80.0
 	add_child(player)
 	return player
@@ -52,14 +72,18 @@ func _apply_settings() -> void:
 	if _gain <= 0.0:
 		_stop_all()
 	else:
-		if _engine.stream != null and not _engine.playing:
-			_engine.play()
+		for player in _layers:
+			if player.stream != null and not player.playing:
+				player.play()
 		if _screech.stream != null and not _screech.playing:
 			_screech.play()
 
 
 func _stop_all() -> void:
-	for player in [_engine, _screech, _brake, _downshift]:
+	for player in _layers:
+		if player != null and player.playing:
+			player.stop()
+	for player in [_start_player, _screech, _brake, _downshift, _blip]:
 		if player != null and player.playing:
 			player.stop()
 	_screech_level = 0.0
@@ -74,21 +98,92 @@ func _notification(what: int) -> void:
 
 func _set_paused(paused: bool) -> void:
 	_paused = paused
-	for player in [_engine, _screech, _brake, _downshift]:
+	for player in _layers:
 		if player != null:
 			player.stream_paused = paused
+	for player in [_start_player, _screech, _brake, _downshift, _blip]:
+		if player != null:
+			player.stream_paused = paused
+
+
+## Load the V8 or four-cylinder rpm loops. Falls back to one small code loop.
+func _ensure_engine(kind: String) -> void:
+	if kind == _engine_kind and _started:
+		return
+	_engine_kind = kind
+	var prefix: String = "v8" if kind == "v8" else "4cyl"
+	var all_ok := true
+	for i in LAYER_RPMS.size():
+		var path: String = "%sengine_%s_%drpm_loop.ogg" % [ENGINE_DIR, prefix, int(LAYER_RPMS[i])]
+		var stream: AudioStream = _load_stream(path)
+		_layers[i].stream = stream
+		_layer_ready[i] = stream != null
+		if stream == null:
+			all_ok = false
+	if not all_ok:
+		# Fallback: one code-made loop on the first layer.
+		for i in _layers.size():
+			_layers[i].stream = null
+			_layer_ready[i] = false
+			if _layers[i].playing:
+				_layers[i].stop()
+		_layers[0].stream = _build_engine_fallback()
+		_layer_ready[0] = true
+	var start_stream: AudioStream = _load_stream(ENGINE_DIR + "engine_4cyl_start.ogg")
+	if start_stream != null:
+		_start_player.stream = start_stream
+	if _gain > 0.0:
+		for i in _layers.size():
+			if _layers[i].stream != null:
+				_layers[i].play()
+
+
+func _load_stream(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		return null
+	var res = load(path)
+	if res is AudioStreamOggVorbis:
+		(res as AudioStreamOggVorbis).loop = true
+		return res
+	if res is AudioStream:
+		return res
+	return null
+
+
+## Play the engine start sound and fade the loops in, at spawn and on Reset.
+func restart_engine() -> void:
+	_started = true
+	_start_cut = 0.9
+	_rpm = 0.10
+	_gear = 0
+	_shift_cut = 0.0
+	_was_throttle = false
+	_was_braking = false
+	if _gain <= 0.0 or _start_player == null:
+		return
+	if _start_player.stream != null:
+		_start_player.volume_db = linear_to_db(maxf(0.55 * _gain, 0.0001))
+		_start_player.play()
 
 
 func _physics_process(delta: float) -> void:
 	if car == null:
 		return
-	# Keep in step with the tree even if the pause notification was missed.
 	if get_tree().paused != _paused:
 		_set_paused(get_tree().paused)
 	if _paused:
 		return
 	if _gain <= 0.0:
 		return
+
+	var stats: Dictionary = car.stats
+	var kind: String = "v8" if String(stats.get("engine", "i4")) == "v8" else "i4"
+	if not _started:
+		_ensure_engine(kind)
+		if _gain > 0.0:
+			restart_engine()
+	elif kind != _engine_kind:
+		_ensure_engine(kind)
 
 	var enabled: bool = bool(car.controls_enabled)
 	var throttle: float = Controls.throttle if enabled else 0.0
@@ -101,143 +196,102 @@ func _physics_process(delta: float) -> void:
 		brake = 0.0
 		handbrake = false
 		speed = 0.0
-	var stats: Dictionary = car.stats
 	var top_speed: float = maxf(float(stats.get("top_speed", 32.0)), 1.0)
 	var speed_frac: float = clampf(speed / top_speed, 0.0, 1.0)
-	# Faster, tuned cars get a higher, sportier pitch.
-	var sport: float = clampf(top_speed / 32.0, 0.9, 1.25)
-	sport = lerpf(0.94, 1.16, clampf((sport - 0.9) / 0.35, 0.0, 1.0))
 
-	# --- Engine: pitch and volume follow speed and throttle ---
-	var rpm: float = 0.44 + 0.72 * speed_frac + 0.20 * throttle + 0.06 * float(car.wheelspin)
-	var engine_pitch: float = clampf(rpm * sport, 0.45, 2.2)
-	_engine.pitch_scale = lerpf(_engine.pitch_scale, engine_pitch, clampf(8.0 * delta, 0.0, 1.0))
-	var engine_level: float = (0.16 + 0.42 * throttle + 0.16 * speed_frac) * _gain
-	_engine.volume_db = lerpf(_engine.volume_db, linear_to_db(maxf(engine_level, 0.0001)), clampf(10.0 * delta, 0.0, 1.0))
+	# --- Gearbox: 5 gears. rpm 0..1 climbs inside the gear, drops on a shift ---
+	var gear := 0
+	while gear < GEAR_SHIFTS.size() and speed_frac > float(GEAR_SHIFTS[gear]):
+		gear += 1
+	var lo: float = 0.0 if gear == 0 else float(GEAR_SHIFTS[gear - 1])
+	var hi: float = float(GEAR_SHIFTS[gear]) if gear < GEAR_SHIFTS.size() else 1.0
+	var in_gear: float = clampf((speed_frac - lo) / maxf(hi - lo, 0.01), 0.0, 1.0)
+	var rpm_target := 0.0
+	if speed < 0.6:
+		# Free revving at standstill in neutral.
+		rpm_target = 0.10 + 0.34 * throttle
+	else:
+		rpm_target = 0.32 + 0.68 * in_gear + 0.05 * throttle
+	rpm_target = clampf(rpm_target, 0.0, 1.02)
+	if gear != _gear:
+		if gear > _gear and speed > 2.5:
+			_shift_cut = 0.16
+			if _blip.stream != null and _gain > 0.0:
+				_blip.volume_db = linear_to_db(maxf(0.34 * _gain, 0.0001))
+				_blip.play()
+		_gear = gear
+	# Rising revs follow fast (throttle blip), falling revs settle a little slower.
+	var follow: float = 16.0 if rpm_target > _rpm else 8.0
+	_rpm = lerpf(_rpm, rpm_target, clampf(follow * delta, 0.0, 1.0))
+	_shift_cut = maxf(_shift_cut - delta, 0.0)
+	_start_cut = maxf(_start_cut - delta, 0.0)
+
+	# --- Engine layers: crossfade the two rpm layers nearest to the revs ------
+	var pitch_mul: float = clampf(float(stats.get("engine_pitch", 1.0)), 0.70, 1.35)
+	var eff_rpm: float = lerpf(float(LAYER_RPMS[0]), float(LAYER_RPMS[LAYER_RPMS.size() - 1]), clampf(_rpm, 0.0, 1.0)) * pitch_mul
+	var weights: Array = [0.0, 0.0, 0.0, 0.0]
+	if eff_rpm <= float(LAYER_RPMS[0]):
+		weights[0] = 1.0
+	elif eff_rpm >= float(LAYER_RPMS[LAYER_RPMS.size() - 1]):
+		weights[weights.size() - 1] = 1.0
+	else:
+		for i in LAYER_RPMS.size() - 1:
+			var a: float = float(LAYER_RPMS[i])
+			var b: float = float(LAYER_RPMS[i + 1])
+			if eff_rpm >= a and eff_rpm <= b:
+				var f: float = log(eff_rpm / a) / log(b / a)
+				weights[i] = 1.0 - f
+				weights[i + 1] = f
+				break
+	var engine_gain: float = (0.30 + 0.38 * throttle + 0.20 * speed_frac) * _gain
+	if _start_cut > 0.0:
+		engine_gain *= clampf(1.0 - _start_cut / 0.9, 0.0, 1.0)
+	if _shift_cut > 0.0:
+		engine_gain *= 0.55
+	var single_layer: bool = _layer_ready[0] and not _layer_ready[1]
+	for i in _layers.size():
+		var player: AudioStreamPlayer = _layers[i]
+		if player == null or player.stream == null:
+			continue
+		var w: float = 1.0 if single_layer else float(weights[i])
+		var level: float = w * engine_gain
+		player.volume_db = linear_to_db(maxf(level, 0.0001)) if level > 0.001 else -80.0
+		if single_layer:
+			player.pitch_scale = clampf(eff_rpm / 2200.0, 0.6, 2.2)
+		elif level > 0.001 and not player.playing:
+			player.play()
 
 	# --- Tyre screech: fades in during a handbrake or a high-slip drift ---
 	var slip_frac: float = clampf((float(car.slip_speed) - 2.2) / 5.0, 0.0, 1.0)
 	var drift_frac: float = clampf((float(car.slip_speed) - 3.5) / 4.0, 0.0, 1.0) if bool(car.is_drifting) else 0.0
-	var hand_frac: float = 0.85 if handbrake and speed > 1.2 else 0.0
+	var hand_frac: float = 0.80 if handbrake and speed > 1.2 else 0.0
 	var spin_frac: float = clampf((float(car.wheelspin) - 0.55) / 0.45, 0.0, 1.0) * clampf(speed / 4.0, 0.0, 1.0)
 	var screech_target: float = maxf(maxf(slip_frac, drift_frac), maxf(hand_frac, spin_frac))
 	screech_target *= clampf(speed / 7.0, 0.0, 1.0)
 	_screech_level = lerpf(_screech_level, screech_target, clampf(6.5 * delta, 0.0, 1.0))
-	var screech_level: float = _screech_level * 0.62 * _gain
-	_screech.volume_db = linear_to_db(maxf(screech_level, 0.0001))
-	if _screech_level < 0.01:
-		_screech.volume_db = -80.0
-	_screech.pitch_scale = 0.92 + 0.16 * _screech_level + 0.05 * clampf(float(car.slip_speed) / 12.0, 0.0, 1.0)
+	var screech_level: float = _screech_level * 0.46 * _gain
+	_screech.volume_db = linear_to_db(maxf(screech_level, 0.0001)) if _screech_level >= 0.01 else -80.0
+	_screech.pitch_scale = 0.94 + 0.14 * _screech_level + 0.05 * clampf(float(car.slip_speed) / 12.0, 0.0, 1.0)
 
-	# --- Hard braking cue at speed ---
+	# --- Brake hiss/shudder at speed ---
 	_brake_cooldown = maxf(_brake_cooldown - delta, 0.0)
 	var braking_hard: bool = brake > 0.5 and speed > 9.0 and not handbrake
 	if braking_hard and not _was_braking and _brake_cooldown <= 0.0:
-		_brake.volume_db = linear_to_db(maxf(0.55 * _gain, 0.0001))
+		_brake.volume_db = linear_to_db(maxf(0.42 * _gain, 0.0001))
 		_brake.pitch_scale = clampf(0.9 + speed_frac * 0.35, 0.85, 1.35)
 		_brake.play()
 		_brake_cooldown = 0.7
 	_was_braking = braking_hard
 
-	# --- Lift-off / downshift drop-off when the gas is released at speed ---
+	# --- Lift-off burble when the gas is released at speed ---
 	_downshift_cooldown = maxf(_downshift_cooldown - delta, 0.0)
 	var on_throttle: bool = throttle > 0.4
 	if not on_throttle and _was_throttle and speed > 5.0 and _downshift_cooldown <= 0.0:
-		_downshift.volume_db = linear_to_db(maxf(0.40 * _gain, 0.0001))
+		_downshift.volume_db = linear_to_db(maxf(0.34 * _gain, 0.0001))
 		_downshift.pitch_scale = clampf(0.85 + speed_frac * 0.3, 0.8, 1.2)
 		_downshift.play()
 		_downshift_cooldown = 0.45
 	_was_throttle = on_throttle
-
-
-# ------------------------------------------------------------- streams ------
-
-func _build_engine() -> AudioStreamWAV:
-	var rate := 11025
-	var frames := 5512                      # 0.5 s, so a 64 Hz base loops cleanly
-	var data := PackedByteArray()
-	data.resize(frames * 2)
-	var base := 64.0                        # 32 full cycles in 0.5 s
-	for i in frames:
-		var t := float(i) / float(rate)
-		var phase := TAU * base * t
-		var sample := 0.42 * sin(phase)
-		sample += 0.26 * sin(phase * 2.0 + 0.4)
-		sample += 0.18 * sin(phase * 3.0)
-		sample += 0.11 * sin(phase * 4.0 + 0.7)
-		sample += 0.07 * sin(phase * 5.0)
-		sample += 0.04 * sin(phase * 6.0)
-		# Lumpy firing pulse: 16 Hz, 8 whole cycles in the loop.
-		var pulse := 0.72 + 0.28 * sin(TAU * 16.0 * t)
-		sample *= pulse
-		sample *= 0.82
-		_write_sample(data, i, sample)
-	return _make_wave(data, rate, frames)
-
-
-func _build_screech() -> AudioStreamWAV:
-	var rate := 11025
-	var frames := 5512                      # 0.5 s loop
-	var data := PackedByteArray()
-	data.resize(frames * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	# Every tone is an even whole number of Hz, so the loop has no seam.
-	var tones: Array = [
-		[720.0, 0.34], [1080.0, 0.26], [1260.0, 0.20],
-		[1620.0, 0.16], [2340.0, 0.10], [2860.0, 0.06],
-	]
-	for i in frames:
-		var t := float(i) / float(rate)
-		var sample := 0.0
-		for tone in tones:
-			sample += sin(TAU * float(tone[0]) * t) * float(tone[1])
-		sample *= 0.78 + 0.22 * sin(TAU * 6.0 * t) + 0.06 * rng.randf_range(-1.0, 1.0)
-		sample *= 0.62
-		_write_sample(data, i, sample)
-	return _make_wave(data, rate, frames)
-
-
-func _build_brake() -> AudioStreamWAV:
-	var rate := 11025
-	var frames := int(rate * 0.30)
-	var data := PackedByteArray()
-	data.resize(frames * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8181
-	var previous := 0.0
-	for i in frames:
-		var t := float(i) / float(rate)
-		var envelope := exp(-t * 11.0)
-		# Low-passed noise plus a soft descending rumble and a short squeal.
-		var noise := rng.randf_range(-1.0, 1.0)
-		previous = lerpf(previous, noise, 0.18)
-		var sample := previous * 0.55
-		sample += sin(TAU * 95.0 * t * (1.0 - t * 0.8)) * 0.28
-		sample += sin(TAU * 1550.0 * t) * 0.18
-		sample *= envelope * 0.9
-		_write_sample(data, i, sample)
-	return _make_wave(data, rate, frames)
-
-
-func _build_downshift() -> AudioStreamWAV:
-	var rate := 11025
-	var frames := int(rate * 0.24)
-	var data := PackedByteArray()
-	data.resize(frames * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2727
-	var phase := 0.0
-	for i in frames:
-		var t := float(i) / float(rate)
-		var envelope := clampf(t / 0.015, 0.0, 1.0) * exp(-t * 9.0)
-		# Frequency falls from 150 Hz to 65 Hz, like an engine dropping a gear.
-		var frequency := lerpf(150.0, 65.0, clampf(t / 0.24, 0.0, 1.0))
-		phase += TAU * frequency / float(rate)
-		var sample := sin(phase) * 0.55 + sin(phase * 2.0) * 0.22 + rng.randf_range(-1.0, 1.0) * 0.10
-		sample *= envelope * 0.85
-		_write_sample(data, i, sample)
-	return _make_wave(data, rate, frames)
 
 
 func _write_sample(data: PackedByteArray, index: int, sample: float) -> void:
@@ -246,13 +300,122 @@ func _write_sample(data: PackedByteArray, index: int, sample: float) -> void:
 	data[index * 2 + 1] = (value >> 8) & 0xFF
 
 
-func _make_wave(data: PackedByteArray, rate: int, frames: int) -> AudioStreamWAV:
+func _make_wave(data: PackedByteArray, rate: int, frames: int, loop: bool) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = rate
 	stream.stereo = false
 	stream.data = data
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = frames
+	if loop:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		stream.loop_end = frames
 	return stream
+
+
+# ------------------------------------------------------------- fallback -----
+
+## Used only if the bundled engine files are missing. Small 0.5 s loop.
+func _build_engine_fallback() -> AudioStreamWAV:
+	var rate := 11025
+	var frames := 5512
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / float(rate)
+		var phase := TAU * 64.0 * t
+		var sample := 0.42 * sin(phase) + 0.26 * sin(phase * 2.0 + 0.4)
+		sample += 0.18 * sin(phase * 3.0) + 0.11 * sin(phase * 4.0 + 0.7)
+		sample *= 0.72 + 0.28 * sin(TAU * 16.0 * t)
+		_write_sample(data, i, sample * 0.8)
+	return _make_wave(data, rate, frames, true)
+
+
+# ------------------------------------------------------- code-made sounds ---
+
+func _build_screech() -> AudioStreamWAV:
+	var rate := 16000
+	var frames := 8000                       # 0.5 s loop
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6021
+	# Lower, rounder tyre squeal with a band of noise. All tones are whole Hz.
+	var tones: Array = [
+		[520.0, 0.30], [780.0, 0.24], [1040.0, 0.20],
+		[1320.0, 0.16], [1620.0, 0.12], [2100.0, 0.08],
+	]
+	var noise_lp := 0.0
+	var noise_prev := 0.0
+	for i in frames:
+		var t := float(i) / float(rate)
+		var sample := 0.0
+		for tone in tones:
+			sample += sin(TAU * float(tone[0]) * t) * float(tone[1])
+		# Low-passed noise gives the sliding-tyre hiss around the squeal.
+		noise_lp = lerpf(noise_lp, rng.randf_range(-1.0, 1.0), 0.22)
+		noise_prev = lerpf(noise_prev, noise_lp, 0.35)
+		sample = sample * 0.62 + (noise_lp - noise_prev) * 2.2
+		sample *= 0.86 + 0.10 * sin(TAU * 4.0 * t) + 0.04 * sin(TAU * 11.0 * t)
+		_write_sample(data, i, sample * 0.52)
+	return _make_wave(data, rate, frames, true)
+
+
+func _build_brake() -> AudioStreamWAV:
+	var rate := 16000
+	var frames := int(rate * 0.28)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8181
+	var low := 0.0
+	var band := 0.0
+	for i in frames:
+		var t := float(i) / float(rate)
+		var envelope := clampf(t / 0.01, 0.0, 1.0) * exp(-t * 13.0)
+		# Low rumble plus a short band-passed tyre scrub (no sharp squeal).
+		var noise := rng.randf_range(-1.0, 1.0)
+		low = lerpf(low, noise, 0.12)
+		band = lerpf(band, noise - low, 0.42)
+		var sample := low * 0.35 + band * 0.55
+		sample += sin(TAU * 82.0 * t) * exp(-t * 18.0) * 0.22
+		_write_sample(data, i, sample * envelope * 0.8)
+	return _make_wave(data, rate, frames, false)
+
+
+func _build_downshift() -> AudioStreamWAV:
+	var rate := 16000
+	var frames := int(rate * 0.26)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2727
+	var phase := 0.0
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / float(rate)
+		var envelope := clampf(t / 0.02, 0.0, 1.0) * exp(-t * 8.5)
+		# Two soft exhaust pulses falling in pitch, with a little rasp.
+		var frequency := lerpf(128.0, 62.0, clampf(t / 0.26, 0.0, 1.0))
+		phase += TAU * frequency / float(rate)
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.10)
+		var sample := sin(phase) * 0.50 + sin(phase * 2.0 + 0.5) * 0.20 + lp * 0.45
+		_write_sample(data, i, sample * envelope * 0.62)
+	return _make_wave(data, rate, frames, false)
+
+
+func _build_blip() -> AudioStreamWAV:
+	var rate := 16000
+	var frames := int(rate * 0.09)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5151
+	var lp := 0.0
+	for i in frames:
+		var t := float(i) / float(rate)
+		var envelope := clampf(t / 0.004, 0.0, 1.0) * exp(-t * 46.0)
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.2)
+		var sample := sin(TAU * 110.0 * t) * 0.4 + lp * 0.6
+		_write_sample(data, i, sample * envelope * 0.7)
+	return _make_wave(data, rate, frames, false)

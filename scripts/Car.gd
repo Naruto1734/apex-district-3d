@@ -805,3 +805,5 @@ func respawn() -> void:
 	_safe_timer = 0.0
 	is_upright = true
 	_apply_touch_cleanup()
+	if audio != null and audio.has_method("restart_engine"):
+		audio.restart_engine()

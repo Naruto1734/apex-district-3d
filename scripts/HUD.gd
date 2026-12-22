@@ -84,7 +84,7 @@ func _build_hud() -> void:
 	_left_box.add_child(_quest_label)
 
 	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 1.6", 18, Color(0.62, 0.76, 0.92))
+	_version_label = _make_label("ALPHA 1.7", 18, Color(0.62, 0.76, 0.92))
 	_left_box.add_child(_version_label)
 
 	# Hidden debug line for the Developer panel.
@@ -240,7 +240,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.6", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 1.7", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)

@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.6** (shown on the HUD and in the pause menu).
+Current build: **Alpha 1.7** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -133,18 +133,18 @@ GAS moves the car and BRAKE stops it: a full stop takes under a second from
 70 km/h, and the car parks itself when you let go. Hold BRAKE for a moment on a
 stopped car to go into reverse.
 
-Cash starts at $2,000. Seven real-name cars, each with its own handling and
-shape (body size, cabin, stripe, spoiler and rim colour):
+Cash starts at $2,000. Seven real-name cars in the style of a Forza Horizon roster, each with its own
+handling, shape, livery wrap and engine sound:
 
 | Car | Price | Drive | Feel |
 |---|---|---|---|
-| Nissan Skyline GT-R R34 | free | AWD | planted starter |
-| Mazda RX-7 FD | $4,000 | RWD | light drift coupe |
-| Ford Mustang GT | $6,000 | RWD | long muscle car |
-| Subaru Impreza WRX STI | $8,500 | AWD | rally grip |
-| Toyota Supra MK4 | $12,000 | RWD | fast street tuner |
-| Porsche 911 Turbo | $20,000 | AWD | top speed |
-| Toyota Sprinter Trueno AE86 | $30,000 | RWD | drift legend |
+| 2023 Nissan Z Performance | free | AWD | planted starter |
+| 1997 Mazda RX-7 Type RS | $4,000 | RWD | light drift coupe |
+| 2024 Ford Mustang Dark Horse | $6,000 | RWD | long muscle car |
+| 2022 Subaru WRX STI | $8,500 | AWD | rally grip |
+| 2020 Toyota GR Supra 3.0 | $12,000 | RWD | fast street tuner |
+| 2023 Porsche 911 Turbo S | $20,000 | AWD | top speed |
+| 1986 Toyota Sprinter Trueno | $30,000 | RWD | drift legend |
 
 Upgrades: Engine Boost (top speed + accel) and Drift Tires (turn-in and grip),
 3 levels each. 3 paint colours. Cash, owned cars, upgrade levels and paint save
@@ -350,3 +350,35 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 1.7 update
+
+Alpha 1.7 replaces the old code-made driving sounds, renames the cars to a
+Forza Horizon-style roster and adds a vinyl-style livery to each car.
+
+**New driving sounds** (`scripts/CarAudio.gd`)
+
+- The old single-tone engine loop is gone. The engine now uses four real
+  looping rpm layers (850, 2000, 3500 and 5500 rpm) from the CC0 "GW
+  Originals: Engine Loops" pack in `audio/engine/` (license text included).
+- A 5-speed gearbox model follows speed and throttle. The two rpm layers
+  nearest to the revs crossfade, so revs climb inside each gear and drop on
+  every shift. V8 cars (Mustang) use the V8 set; the others use the
+  four-cylinder set with a per-car pitch (the RX-7 rotary is higher).
+- An engine start sound plays at spawn and on every Reset.
+- The tyre screech, brake noise, gear blip and lift-off burble are rebuilt:
+  rounder squeal with band noise, a low brake scrub, and a soft shift thump
+  instead of the old sharp squeals.
+- Options volume and the Music & audio toggle still control everything. The
+  Pause menu still pauses it. If the audio files are missing, a small code
+  loop is used, so startup never crashes.
+
+**Cars, names and liveries** (`scripts/GameState.gd`, `scripts/TextureLibrary.gd`)
+
+- Cars are now: 2023 Nissan Z Performance, 1997 Mazda RX-7 Type RS, 2024 Ford
+  Mustang Dark Horse, 2022 Subaru WRX STI, 2020 Toyota GR Supra 3.0, 2023
+  Porsche 911 Turbo S and 1986 Toyota Sprinter Trueno.
+- Every car gets its own wrap in the 512 x 512 atlas: coloured slashes, bands
+  or a panda rocker panel on the sides, a racing number roundel, sponsor text
+  in pixel type, a nose badge, bumper accent strips and a trunk badge.
+- Stats, prices, handling, paint colours, upgrades and saves are unchanged.
