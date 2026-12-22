@@ -12,7 +12,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +23,7 @@ jobs:
         run: |
           set -e
           mkdir -p "$HOME/godot" "$HOME/Library/Application Support/Godot/export_templates"
-          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip"
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.x86_64.zip"
           unzip -q /tmp/godot.zip -d "$HOME/godot"
           chmod +x "$HOME/godot/Godot.app/Contents/MacOS/Godot"
           curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
