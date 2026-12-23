@@ -385,7 +385,12 @@ func _apply_graphics() -> void:
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.scaling_3d_scale = float(quality.scale)
-		viewport.msaa_3d = int(quality.msaa)
+		# Cap MSAA at 2x on phones: some mobile GL drivers fail on 4x MSAA
+		# and show a black screen, even though the desktop handles it.
+		var msaa: int = int(quality.msaa)
+		if OS.has_feature("mobile") and msaa > 1:
+			msaa = 1
+		viewport.msaa_3d = msaa
 	if camera_rig != null and camera_rig.has_method("set_view_distance"):
 		camera_rig.set_view_distance(float(quality.far))
 	if coin_field != null:

@@ -77,6 +77,7 @@ func _ready() -> void:
 	_build_drift_zone()
 	_build_garage_pad()
 	_build_street_details()
+	_build_scenery()
 
 
 # ------------------------------------------------------------------ ground --
@@ -1017,6 +1018,164 @@ func _streetlight(pos: Vector3, yaw: float) -> void:
 	_halos.append(halo)
 
 	add_child(base)
+
+
+# ------------------------------------------------------------ scenery -----
+
+## City dressing that makes the map read better from the driver seat:
+## a light paved plaza under the city core, green lawns and verges, rows of
+## low-poly trees (two MultiMesh draw calls) and a ring of far hills so the
+## horizon has shape. All of it is visual only and costs almost nothing.
+func _build_scenery() -> void:
+	_build_plaza_and_lawns()
+	_build_trees()
+	_build_backdrop()
+
+
+func _build_plaza_and_lawns() -> void:
+	# Warm concrete plaza under the city core. It sits under the roads and
+	# pavements (0.03 m top), so the city stops looking like one dark sheet.
+	var plaza_mat := _material(Color(0.34, 0.34, 0.37), false, 0.92)
+	plaza_mat.albedo_texture = TEX.concrete()
+	plaza_mat.uv1_scale = Vector3(40.0, 40.0, 1.0)
+	plaza_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_visual_box(Vector3(0.0, 0.015, 0.0), Vector3(240.0, 0.03, 236.0), Color(1, 1, 1), false, plaza_mat).name = "CityPlaza"
+
+	# Green belts between the city, the highway and the drift park, plus wide
+	# verges on both sides of the highway. The road meshes sit on top.
+	_lawn(Vector3(0.0, 0.015, -213.5), Vector3(330.0, 0.03, 167.0))   # north belt
+	_lawn(Vector3(0.0, 0.015, 285.0), Vector3(330.0, 0.03, 320.0))    # south belt
+	_lawn(Vector3(-240.0, 0.015, 0.0), Vector3(240.0, 0.03, 240.0))  # west field
+	_lawn(Vector3(240.0, 0.015, 0.0), Vector3(240.0, 0.03, 240.0))   # east field
+	_lawn(Vector3(DRIFT_PARK_CENTER.x, 0.015, 652.5), Vector3(520.0, 0.03, 415.0))  # drift park field
+	_lawn(Vector3(0.0, 0.015, HIGHWAY_Z), Vector3(1900.0, 0.03, 46.0))              # highway verges
+
+
+func _lawn(pos: Vector3, size: Vector3) -> void:
+	# Dark base tint: the grass texture is light, and the strong sun would wash
+	# a bright tint out to neon green.
+	var mat := _material(Color(0.28, 0.38, 0.22), false, 0.95)
+	mat.albedo_texture = TEX.grass()
+	mat.uv1_scale = Vector3(size.x / 7.0, size.z / 7.0, 1.0)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_visual_box(pos, size, Color(1, 1, 1), false, mat)
+
+
+func _build_trees() -> void:
+	var spots: Array[Vector3] = []
+	# Outer sidewalks of the city loop.
+	for z in [-34.0, -22.0, -11.0, 0.0, 11.0, 22.0, 34.0]:
+		spots.append(Vector3(LOOP_HX + 11.4, 0.0, z))
+		spots.append(Vector3(-(LOOP_HX + 11.4), 0.0, z))
+	for x in [-32.0, -7.0, 7.0, 32.0]:
+		spots.append(Vector3(x, 0.0, LOOP_HZ + 11.4))
+		spots.append(Vector3(x, 0.0, -(LOOP_HZ + 11.4)))
+	# Both avenues.
+	for z in [-88.0, -126.0, -168.0, -212.0, -256.0, -292.0]:
+		spots.append(Vector3(NORTH_AVE_X + 10.6, 0.0, z))
+		spots.append(Vector3(NORTH_AVE_X - 10.6, 0.0, z))
+	for z in [84.0, 122.0, 164.0, 208.0, 252.0, 298.0, 344.0, 390.0, 434.0]:
+		spots.append(Vector3(SOUTH_AVE_X + 10.6, 0.0, z))
+		spots.append(Vector3(SOUTH_AVE_X - 10.6, 0.0, z))
+	# Highway verges, clear of the avenue junction.
+	for x in range(-840, 841, 70):
+		if absf(float(x) - NORTH_AVE_X) < 24.0:
+			continue
+		spots.append(Vector3(float(x), 0.0, HIGHWAY_Z + 18.5))
+		spots.append(Vector3(float(x), 0.0, HIGHWAY_Z - 18.5))
+	# Drift park perimeter, clear of the avenue mouth.
+	for x in [-240.0, -180.0, -120.0, -60.0, 0.0, 60.0, 120.0]:
+		spots.append(Vector3(x, 0.0, DRIFT_PARK_CENTER.y - DRIFT_PARK_HALF.y - 3.0))
+		spots.append(Vector3(x, 0.0, DRIFT_PARK_CENTER.y + DRIFT_PARK_HALF.y + 3.0))
+	for z in [520.0, 570.0, 620.0, 670.0, 720.0, 770.0, 820.0]:
+		spots.append(Vector3(DRIFT_PARK_CENTER.x - DRIFT_PARK_HALF.x - 3.0, 0.0, z))
+		spots.append(Vector3(DRIFT_PARK_CENTER.x + DRIFT_PARK_HALF.x + 3.0, 0.0, z))
+	# Scattered trees on the open belts for depth, kept off the two avenues.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4451
+	for i in 30:
+		var x := rng.randf_range(-155.0, 155.0)
+		var z := rng.randf_range(-292.0, -140.0)
+		if absf(x - NORTH_AVE_X) < 17.0:
+			continue
+		spots.append(Vector3(x, 0.0, z))
+	for i in 30:
+		var x := rng.randf_range(-155.0, 155.0)
+		var z := rng.randf_range(140.0, 440.0)
+		if absf(x - SOUTH_AVE_X) < 17.0:
+			continue
+		spots.append(Vector3(x, 0.0, z))
+
+	# Trunks: one MultiMesh.
+	var trunk_mesh := CylinderMesh.new()
+	trunk_mesh.top_radius = 0.13
+	trunk_mesh.bottom_radius = 0.24
+	trunk_mesh.height = 2.7
+	trunk_mesh.radial_segments = 6
+	trunk_mesh.rings = 1
+	var trunk_mm := MultiMesh.new()
+	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
+	trunk_mm.mesh = trunk_mesh
+	trunk_mm.instance_count = spots.size()
+	for i in spots.size():
+		var p: Vector3 = spots[i]
+		var h := rng.randf_range(0.9, 1.15)
+		trunk_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(h, 1.0, h)), Vector3(p.x, 1.35, p.z)))
+	var trunk_mat := _material(Color(0.30, 0.21, 0.14), false, 0.9)
+	var trunk_instance := MultiMeshInstance3D.new()
+	trunk_instance.multimesh = trunk_mm
+	trunk_instance.material_override = trunk_mat
+	trunk_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trunk_instance)
+
+	# Crowns: one MultiMesh with per-tree green shades.
+	var crown_mesh := SphereMesh.new()
+	crown_mesh.radius = 1.0
+	crown_mesh.height = 2.0
+	crown_mesh.radial_segments = 7
+	crown_mesh.rings = 4
+	var crown_mm := MultiMesh.new()
+	crown_mm.transform_format = MultiMesh.TRANSFORM_3D
+	crown_mm.use_colors = true
+	crown_mm.mesh = crown_mesh
+	crown_mm.instance_count = spots.size()
+	for i in spots.size():
+		var p: Vector3 = spots[i]
+		var r := rng.randf_range(1.55, 2.25)
+		var basis := Basis().scaled(Vector3(r, r * 1.12, r))
+		crown_mm.set_instance_transform(i, Transform3D(basis, Vector3(p.x, 2.5 + r * 0.80, p.z)))
+		crown_mm.set_instance_color(i, Color(0.12, 0.32, 0.11).lerp(Color(0.25, 0.46, 0.15), rng.randf()))
+	var crown_mat := _material(Color(1, 1, 1), false, 0.88)
+	crown_mat.vertex_color_use_as_albedo = true
+	var crown_instance := MultiMeshInstance3D.new()
+	crown_instance.multimesh = crown_mm
+	crown_instance.material_override = crown_mat
+	add_child(crown_instance)
+
+
+## Low-poly hills outside the map, so the horizon is not an empty flat line.
+func _build_backdrop() -> void:
+	var hill_mat := _material(Color(0.30, 0.39, 0.42), false, 0.96)
+	var hill_mesh := CylinderMesh.new()
+	hill_mesh.top_radius = 0.0
+	hill_mesh.bottom_radius = 1.0
+	hill_mesh.height = 1.0
+	hill_mesh.radial_segments = 7
+	hill_mesh.rings = 2
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99173
+	for i in 20:
+		var angle := TAU * float(i) / 20.0 + rng.randf_range(-0.09, 0.09)
+		var dist := rng.randf_range(1080.0, 1150.0)
+		var h := rng.randf_range(55.0, 130.0)
+		var w := rng.randf_range(160.0, 280.0)
+		var hill := MeshInstance3D.new()
+		hill.mesh = hill_mesh
+		hill.material_override = hill_mat
+		hill.position = Vector3(cos(angle) * dist, h * 0.5 - 2.0, sin(angle) * dist)
+		hill.scale = Vector3(w, h, w)
+		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(hill)
 
 
 ## Day-night hook (0 = day, 1 = night): window glow, lamp heads and halos.

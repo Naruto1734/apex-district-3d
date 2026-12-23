@@ -1,5 +1,6 @@
 extends RefCounted
-## Small textures, built in code at startup. No image files in the project.
+## Small world textures, built in code at startup. Car textures are delegated
+## to CarArt.gd, which loads pre-baked PNG files from res://assets/cars.
 ##
 ## Every texture is 64 or 128 pixels wide and made once, so the memory cost stays
 ## tiny in Godot Compatibility mode. The road, kerbs and ground use them with
@@ -54,6 +55,28 @@ static func concrete() -> ImageTexture:
 					image.set_pixel(x, y, current * shade)
 	_cache["concrete"] = _finish(image)
 	return _cache["concrete"]
+
+
+## Patchy green grass for lawns and verges: two green tones with small blade
+## flecks, so the open areas around the city read as planted ground.
+static func grass() -> ImageTexture:
+	if _cache.has("grass"):
+		return _cache["grass"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7321
+	for y in size:
+		for x in size:
+			var light := rng.randf_range(0.82, 1.04)
+			# Broad soft patches break up the lawn when seen from the car.
+			var patch := 0.5 + 0.5 * sin(float(x) * 0.11 + sin(float(y) * 0.07) * 1.7) * sin(float(y) * 0.13)
+			var value := light * (0.86 + 0.20 * patch)
+			if rng.randf() < 0.05:
+				value *= 1.22
+			image.set_pixel(x, y, Color(value * 0.60, value * 0.82, value * 0.42))
+	_cache["grass"] = _finish(image)
+	return _cache["grass"]
 
 
 ## Flat arena paint: concrete with a cold blue tint, so the stunt pad reads as a

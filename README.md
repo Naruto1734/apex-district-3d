@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.9** (shown on the HUD and in the pause menu).
+Current build: **Alpha 2.0** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -351,6 +351,33 @@ day-night, presets, developer code) and makes the game touch-first for phones.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
 
+## Alpha 2.0 update
+
+Alpha 2.0 fixes the crash/black-screen problem and adds a Forza-style brake
+sound and a richer map.
+
+- **Crash and black-screen fix.** The 1024 px car atlas was being drawn on the
+  phone at startup and on every car change, on the main thread. On slower
+  phones that froze the game for seconds and could end in a black screen or a
+  crash. All 7 car atlases and rims are now pre-baked to PNG files in
+  `assets/cars/` during development, imported as compressed textures with
+  mipmaps, and loaded at runtime. All 7 atlases load in about 0.04 s on the
+  test machine, using about 4x less texture memory than uncompressed images.
+  The old drawing code in `CarArt.gd` stays as a fallback only.
+- **Mobile graphics guard.** MSAA is capped at 2x on Android and iOS, because
+  some mobile GL drivers fail on 4x MSAA and show a black screen. Desktop
+  keeps the full preset.
+- **New brake sound.** A seamless 0.5 s loop with rotor rumble, rough friction
+  scrape and a soft metallic squeal. It fades in while BRAKE is held, follows
+  the pedal and slides down in pitch as the car slows, then fades out near a
+  stop. It stays silent while reversing. Braking downshifts add a low exhaust
+  pulse.
+- **Map upgrade.** A light concrete plaza under the city core, green lawns and
+  highway verges with a new grass texture, about 180 low-poly trees in two
+  MultiMesh draw calls, and a ring of far hills for the horizon.
+- Tested with a 24 s driving stress run (windowed OpenGL) with no script or
+  render errors, and 51 headless checks for baked textures and brake sound.
+
 ## Alpha 1.9 update
 
 Alpha 1.9 upgrades the car textures to a cleaner, real-car look. All artwork is
@@ -380,7 +407,8 @@ each.
   outlined racing roundels. `X`, `V`, `W`, `B`, `F`, `J`, `Q` and `Z` added to
   the pixel font so "APEX" and "APEX DISTRICT" read correctly.
 - The atlas is built once per car when that car is first shown (about 0.25 s
-  on a desktop test machine) and then cached.
+  on a desktop test machine) and then cached. Since Alpha 2.0 the atlases are
+  pre-baked to PNG files at build time and loaded directly (see above).
 
 ## Alpha 1.8 update
 

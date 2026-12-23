@@ -11,12 +11,18 @@ extends RefCounted
 ## with gradients and soft glow, alloy rims with brake discs, and richer
 ## gradient wraps with pinstripes. Everything is original and made here.
 ## Decals use alpha where the garage paint must show through.
+##
+## Since Alpha 2.0 the seven atlases and rims are pre-baked to PNG in
+## res://assets/cars (compressed with mipmaps) and loaded on the phone. The
+## drawing code below is the fallback if those files are missing. Drawing the
+## 1024 px atlas on the phone caused slow startup freezes and black screens.
 
 static var _cache: Dictionary = {}
 
 const ATLAS_SIZE := 1024
 const Q := 512           # quadrant size in pixels
 const S := 2.0           # logical 256 units -> 512 pixels
+const BAKED_DIR := "res://assets/cars/"
 
 const GLYPHS: Dictionary = {
 	"A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
@@ -196,10 +202,32 @@ static func car_quadrant(index: int, name: String) -> Rect2:
 			return Rect2(0.0, 0.0, 0.5, 0.5)
 
 
+## Fast path: load the atlas baked at build time (res://assets/cars). This
+## keeps the phone from drawing a 1024 px image on the main thread, which
+## caused long freezes and black screens. If the file is missing, the atlas
+## is drawn in code as before.
+static func _baked(file_name: String) -> ImageTexture:
+	var path := BAKED_DIR + file_name
+	if not ResourceLoader.exists(path):
+		return null
+	var res = load(path)
+	if res is Texture2D:
+		var image: Image = (res as Texture2D).get_image()
+		if image != null:
+			if not image.has_mipmaps():
+				image.generate_mipmaps()
+			return ImageTexture.create_from_image(image)
+	return null
+
+
 static func car_atlas(index: int) -> ImageTexture:
 	var key := "carart_atlas_%d" % index
 	if _cache.has(key):
 		return _cache[key]
+	var baked := _baked("atlas_%d.png" % index)
+	if baked != null:
+		_cache[key] = baked
+		return baked
 	var spec := _car_spec(index)
 	var image := Image.create(ATLAS_SIZE, ATLAS_SIZE, false, Image.FORMAT_RGBA8)
 	_draw_front(image, 0, 0, spec, index)
@@ -213,6 +241,10 @@ static func car_rim(index: int) -> ImageTexture:
 	var key := "carart_rim_%d" % index
 	if _cache.has(key):
 		return _cache[key]
+	var baked := _baked("rim_%d.png" % index)
+	if baked != null:
+		_cache[key] = baked
+		return baked
 	var image := Image.create(128, 128, false, Image.FORMAT_RGB8)
 	_draw_rim(image, 0, 0, 128, _car_spec(index))
 	_cache[key] = _finish(image)

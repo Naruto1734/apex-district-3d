@@ -8,9 +8,11 @@ extends Node
 ## climbs and drops on every shift. A start sound plays at spawn and Reset.
 ## If the files are missing, a small code-made loop is used instead.
 ##
-## Tyre screech, brake noise and gear blips are short, small loops/noises made
-## in code. Options > Music & audio toggle and the volume slider control all of
-## it, and the Pause menu pauses it.
+## Tyre screech, brake scrape/squeal and gear blips are small loops/noises made
+## in code. The brake sound is a seamless loop that fades in while the brake is
+## held and slides down in pitch as the car slows, like a Forza-style brake
+## groan with a metallic squeal on top. Options > Music & audio toggle and the
+## volume slider control all of it, and the Pause menu pauses it.
 
 const ENGINE_DIR := "res://audio/engine/"
 const LAYER_RPMS: Array = [850.0, 2000.0, 3500.0, 5500.0]
@@ -44,13 +46,12 @@ var _engine_kind := ""
 var _started := false
 var _gain := 1.0
 var _screech_level := 0.0
+var _brake_level := 0.0
 var _rpm := 0.10
 var _gear := 0
 var _shift_cut := 0.0
 var _start_cut := 0.0
-var _was_braking := false
 var _was_throttle := false
-var _brake_cooldown := 0.0
 var _downshift_cooldown := 0.0
 var _paused := false
 
@@ -62,7 +63,7 @@ func _ready() -> void:
 		_layer_ready.append(false)
 	_start_player = _make_player(null, "Master")
 	_screech = _make_player(_build_screech(), "Master")
-	_brake = _make_player(_build_brake(), "Master")
+	_brake = _make_player(_build_brake_loop(), "Master")
 	_downshift = _make_player(_build_downshift(), "Master")
 	_blip = _make_player(_build_blip(), "Master")
 	if not Settings.music_changed.is_connected(_apply_settings):
@@ -70,6 +71,8 @@ func _ready() -> void:
 	_apply_settings()
 	if _screech.stream != null and _gain > 0.0:
 		_screech.play()
+	if _brake.stream != null and _gain > 0.0:
+		_brake.play()
 
 
 func _make_player(stream: AudioStream, bus: String) -> AudioStreamPlayer:
@@ -91,6 +94,8 @@ func _apply_settings() -> void:
 				player.play()
 		if _screech.stream != null and not _screech.playing:
 			_screech.play()
+		if _brake.stream != null and not _brake.playing:
+			_brake.play()
 
 
 func _stop_all() -> void:
@@ -101,6 +106,7 @@ func _stop_all() -> void:
 		if player != null and player.playing:
 			player.stop()
 	_screech_level = 0.0
+	_brake_level = 0.0
 
 
 func _notification(what: int) -> void:
@@ -172,7 +178,7 @@ func restart_engine() -> void:
 	_gear = 0
 	_shift_cut = 0.0
 	_was_throttle = false
-	_was_braking = false
+	_brake_level = 0.0
 	if _gain <= 0.0 or _start_player == null:
 		return
 	if _start_player.stream != null:
@@ -236,6 +242,13 @@ func _physics_process(delta: float) -> void:
 				_blip.volume_db = linear_to_db(maxf(BLIP_GAIN * _gain, 0.0001))
 				_blip.pitch_scale = 0.96 + 0.10 * speed_frac
 				_blip.play()
+		elif gear < _gear and speed > 4.0 and brake > 0.25 and _downshift_cooldown <= 0.0:
+			# Braking downshift: a low exhaust pulse as the gearbox drops a gear.
+			_downshift_cooldown = 0.42
+			if _downshift.stream != null and _gain > 0.0:
+				_downshift.volume_db = linear_to_db(maxf(DOWNSHIFT_GAIN * _gain, 0.0001))
+				_downshift.pitch_scale = 0.88 + 0.16 * speed_frac
+				_downshift.play()
 		_gear = gear
 	# Rising revs follow fast (throttle blip), falling revs settle a little slower.
 	var follow: float = 14.0 if rpm_target > _rpm else 10.0
@@ -301,15 +314,22 @@ func _physics_process(delta: float) -> void:
 	_screech.volume_db = linear_to_db(maxf(screech_level, 0.0001)) if _screech_level >= 0.01 else -80.0
 	_screech.pitch_scale = 0.92 + 0.12 * _screech_level + 0.05 * clampf(float(car.slip_speed) / 12.0, 0.0, 1.0)
 
-	# --- Brake hiss/shudder at speed ---
-	_brake_cooldown = maxf(_brake_cooldown - delta, 0.0)
-	var braking_hard: bool = brake > 0.5 and speed > 9.0 and not handbrake
-	if braking_hard and not _was_braking and _brake_cooldown <= 0.0:
-		_brake.volume_db = linear_to_db(maxf(BRAKE_GAIN * _gain, 0.0001))
-		_brake.pitch_scale = clampf(0.9 + speed_frac * 0.35, 0.85, 1.35)
-		_brake.play()
-		_brake_cooldown = 0.7
-	_was_braking = braking_hard
+	# --- Brake: continuous scrape and metallic squeal while the brake is held ---
+	# Like Forza: the friction groan follows the pedal, and its pitch slides
+	# down as the car slows. It fades out at walking pace so the stop is clean.
+	# Only forward motion makes brake noise: holding BRAKE at a stop engages
+	# reverse, and reversing should not scrape the brakes.
+	var forward_speed: float = float(car.linear_velocity.dot(-car.global_transform.basis.z))
+	var brake_target := 0.0
+	if brake > 0.08 and forward_speed > 1.2 and not handbrake:
+		brake_target = clampf((brake - 0.08) / 0.92, 0.0, 1.0)
+		brake_target *= clampf(forward_speed / 5.0, 0.0, 1.0)
+		brake_target *= 0.55 + 0.45 * clampf(forward_speed / 22.0, 0.0, 1.0)
+	var brake_follow: float = 12.0 if brake_target > _brake_level else 7.0
+	_brake_level = lerpf(_brake_level, brake_target, clampf(brake_follow * delta, 0.0, 1.0))
+	var brake_gain: float = _brake_level * BRAKE_GAIN * _gain
+	_brake.volume_db = linear_to_db(maxf(brake_gain, 0.0001)) if _brake_level >= 0.01 else -80.0
+	_brake.pitch_scale = clampf(0.80 + 0.42 * clampf(forward_speed / 28.0, 0.0, 1.0) + 0.06 * _brake_level, 0.78, 1.35)
 
 	# --- Lift-off burble when the gas is released at speed ---
 	_downshift_cooldown = maxf(_downshift_cooldown - delta, 0.0)
@@ -390,26 +410,41 @@ func _build_screech() -> AudioStreamWAV:
 	return _make_wave(data, rate, frames, true)
 
 
-func _build_brake() -> AudioStreamWAV:
+## Seamless 0.5 s brake loop: low rotor rumble, a rough mid friction scrape
+## and a soft metallic squeal. Every partial is an even number of Hz, so it
+## has a whole number of cycles in 0.5 s and the loop joins with no click.
+func _build_brake_loop() -> AudioStreamWAV:
 	var rate := 16000
-	var frames := int(rate * 0.28)
+	var frames := 8000                       # 0.5 s loop
 	var data := PackedByteArray()
 	data.resize(frames * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8181
-	var low := 0.0
-	var band := 0.0
+	var parts: Array = [
+		[46.0, 0.30], [92.0, 0.26], [138.0, 0.20], [184.0, 0.15], [230.0, 0.10],
+		[410.0, 0.12], [468.0, 0.14], [522.0, 0.13], [596.0, 0.12],
+		[664.0, 0.11], [738.0, 0.10], [812.0, 0.09], [886.0, 0.08], [954.0, 0.07],
+		[1120.0, 0.06], [1340.0, 0.055], [1580.0, 0.05], [1860.0, 0.045],
+		[2140.0, 0.04], [2460.0, 0.03], [2760.0, 0.025], [3050.0, 0.02],
+	]
+	var raw := PackedFloat32Array()
+	raw.resize(frames)
+	var sum_sq := 0.0
 	for i in frames:
 		var t := float(i) / float(rate)
-		var envelope := clampf(t / 0.01, 0.0, 1.0) * exp(-t * 13.0)
-		# Low rumble plus a short band-passed tyre scrub (no sharp squeal).
-		var noise := rng.randf_range(-1.0, 1.0)
-		low = lerpf(low, noise, 0.12)
-		band = lerpf(band, noise - low, 0.42)
-		var sample := low * 0.35 + band * 0.55
-		sample += sin(TAU * 82.0 * t) * exp(-t * 18.0) * 0.22
-		_write_sample(data, i, sample * envelope * 0.8)
-	return _make_wave(data, rate, frames, false)
+		var sample := 0.0
+		for part in parts:
+			var freq: float = part[0]
+			# A slow phase wobble gives the friction noise a rough rubbing feel.
+			sample += sin(TAU * freq * t + 0.35 * sin(TAU * 6.0 * t + freq * 0.01)) * float(part[1])
+		# Rough scrape pulses (12 Hz and 18 Hz, whole cycles per loop).
+		sample *= 0.80 + 0.14 * sin(TAU * 12.0 * t) + 0.06 * sin(TAU * 18.0 * t + 0.7)
+		raw[i] = sample
+		sum_sq += sample * sample
+	# Normalise to a steady level so the runtime gain controls loudness.
+	var rms := sqrt(sum_sq / float(frames))
+	var scale := 0.10 / maxf(rms, 0.001)
+	for i in frames:
+		_write_sample(data, i, raw[i] * scale)
+	return _make_wave(data, rate, frames, true)
 
 
 func _build_downshift() -> AudioStreamWAV:
