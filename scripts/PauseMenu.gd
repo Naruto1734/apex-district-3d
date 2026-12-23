@@ -159,7 +159,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 1.8", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 1.9", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))

@@ -6,6 +6,7 @@ extends RefCounted
 ## UVs that repeat, so a small image covers a large area.
 
 static var _cache: Dictionary = {}
+const CAR_ART = preload("res://scripts/CarArt.gd")
 
 
 ## Dark asphalt grain for the road and the lot floor.
@@ -96,61 +97,13 @@ static func kerb() -> ImageTexture:
 	return _cache["kerb"]
 
 
-## Car body shading: a light roof and hood, a darker sill, and a thin trim line.
-## It is grey, so the paint colour of each car still shows through when it is
-## used as an albedo texture.
+## Car paint shading, glass, tyres and rims are drawn in CarArt.gd.
 static func car_panels() -> ImageTexture:
-	if _cache.has("panels"):
-		return _cache["panels"]
-	var width := 64
-	var height := 128
-	var image := Image.create(width, height, false, Image.FORMAT_RGB8)
-	# stops: [height fraction, shade]
-	var stops: Array = [
-		[0.00, 0.84],
-		[0.06, 1.00],
-		[0.30, 1.00],
-		[0.52, 0.94],
-		[0.55, 0.72],
-		[0.58, 0.96],
-		[0.78, 0.93],
-		[0.82, 0.62],
-		[1.00, 0.58],
-	]
-	for y in height:
-		var v := float(y) / float(height - 1)
-		var shade := float(stops[stops.size() - 1][1])
-		for i in stops.size() - 1:
-			var a: float = stops[i][0]
-			var b: float = stops[i + 1][0]
-			if v >= a and v <= b:
-				var t: float = (v - a) / maxf(b - a, 0.0001)
-				shade = lerpf(float(stops[i][1]), float(stops[i + 1][1]), t)
-				break
-		for x in width:
-			image.set_pixel(x, y, Color(shade, shade, shade))
-	_cache["panels"] = _finish(image)
-	return _cache["panels"]
+	return CAR_ART.car_panels()
 
 
-## Car glass: dark tint with a soft diagonal sky reflection and a dark frame.
 static func car_glass() -> ImageTexture:
-	if _cache.has("glass"):
-		return _cache["glass"]
-	var size := 64
-	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	for y in size:
-		for x in size:
-			var t := float(x + y) / float(size * 2)
-			var shade := 0.42 + 0.20 * t
-			var band := absf(t - 0.38)
-			if band < 0.10:
-				shade += 0.36 * (1.0 - band / 0.10)
-			if x < 3 or y < 3 or x >= size - 3 or y >= size - 3:
-				shade = 0.16
-			image.set_pixel(x, y, Color(shade * 0.78, shade * 0.90, shade))
-	_cache["glass"] = _finish(image)
-	return _cache["glass"]
+	return CAR_ART.car_glass()
 
 
 ## Curtain-wall facade: wide glass panes with thin mullions, for tall towers.
@@ -212,45 +165,12 @@ static func smoke() -> ImageTexture:
 	return _cache["smoke"]
 
 
-## Tyre tread: dark rubber with grooves across the tread.
 static func tyre() -> ImageTexture:
-	if _cache.has("tyre"):
-		return _cache["tyre"]
-	var size := 64
-	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	for y in size:
-		for x in size:
-			var value := 0.85
-			if (x / 8) % 2 == 0:
-				value = 0.55
-			image.set_pixel(x, y, Color(value, value, value))
-	_cache["tyre"] = _finish(image)
-	return _cache["tyre"]
+	return CAR_ART.tyre()
 
 
-## Light rim with five spokes. Cylinder caps use a round UV map, so the disc
-## shows spokes on both sides of the wheel.
 static func rim() -> ImageTexture:
-	if _cache.has("rim"):
-		return _cache["rim"]
-	var size := 64
-	var center := Vector2(size * 0.5, size * 0.5)
-	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	for y in size:
-		for x in size:
-			var offset := Vector2(x + 0.5, y + 0.5) - center
-			var radius := offset.length()
-			var colour := Color(0.16, 0.17, 0.19)
-			if radius < 30.0:
-				var angle := offset.angle() + PI
-				var spoke := fmod(angle, TAU / 5.0) < (TAU / 5.0) * 0.42
-				if radius < 7.0:
-					colour = Color(0.92, 0.93, 0.95)      # hub
-				elif spoke or radius > 25.0:
-					colour = Color(0.82, 0.84, 0.88)      # spokes and lip
-			image.set_pixel(x, y, colour)
-	_cache["rim"] = _finish(image)
-	return _cache["rim"]
+	return CAR_ART.rim()
 
 
 ## ------------------------------------------------------------------ city --
@@ -457,63 +377,15 @@ static func helipad() -> ImageTexture:
 ## only changes body colour. Lamps, grilles, glass and rims stay as drawn.
 
 static func car_quadrant(index: int, name: String) -> Rect2:
-	match name:
-		"rear":
-			return Rect2(0.5, 0.0, 0.5, 0.5)
-		"side":
-			return Rect2(0.0, 0.5, 0.5, 0.5)
-		"rim":
-			return Rect2(0.5, 0.5, 0.5, 0.5)
-		_:
-			return Rect2(0.0, 0.0, 0.5, 0.5)
+	return CAR_ART.car_quadrant(index, name)
 
 
 static func car_atlas(index: int) -> ImageTexture:
-	var key := "car_atlas_%d" % index
-	if _cache.has(key):
-		return _cache[key]
-	var image := Image.create(512, 512, false, Image.FORMAT_RGBA8)
-	_draw_car_front(image, index)
-	_draw_car_rear(image, index)
-	_draw_car_side(image, index)
-	_draw_car_rim_quadrant(image, index)
-	_cache[key] = _finish(image)
-	return _cache[key]
+	return CAR_ART.car_atlas(index)
 
 
 static func car_rim(index: int) -> ImageTexture:
-	var key := "car_rim_%d" % index
-	if _cache.has(key):
-		return _cache[key]
-	var size := 64
-	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	var centre := Vector2(size * 0.5, size * 0.5)
-	var spec := _car_spec(index)
-	var spokes: int = int(spec.spokes)
-	var twist: bool = bool(spec.twist)
-	for y in size:
-		for x in size:
-			var offset := Vector2(x + 0.5, y + 0.5) - centre
-			var radius := offset.length()
-			var col := Color(0.08, 0.08, 0.09)
-			if radius < 30.0:
-				var angle := offset.angle() + PI
-				if twist:
-					angle += radius * 0.055
-				var sector := TAU / float(spokes)
-				var within := fmod(angle, sector)
-				var spoke := within < sector * 0.40
-				if radius < 7.5:
-					col = Color(0.92, 0.93, 0.95)
-				elif radius > 25.0:
-					col = Color(0.86, 0.87, 0.90)
-				elif not spoke:
-					col = Color(0.30, 0.31, 0.34) if radius < 12.0 else Color(0.10, 0.10, 0.12)
-				else:
-					col = Color(0.86, 0.87, 0.90)
-			image.set_pixel(x, y, col)
-	_cache[key] = _finish(image)
-	return _cache[key]
+	return CAR_ART.car_rim(index)
 
 
 static func _car_spec(index: int) -> Dictionary:

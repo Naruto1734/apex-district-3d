@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.8** (shown on the HUD and in the pause menu).
+Current build: **Alpha 1.9** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -350,6 +350,37 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 1.9 update
+
+Alpha 1.9 upgrades the car textures to a cleaner, real-car look. All artwork is
+original and drawn in code in `scripts/CarArt.gd` (no copied game files).
+
+- Car atlas raised from 512 x 512 to 1024 x 1024 with smooth gradients and
+  anti-aliased shapes. The three used quadrants (front, rear, side) are 512 px
+each.
+- Bumpers, doors and rear panels are now body colour with paint showing through,
+  instead of large flat black panels. Carbon fibre splitters, side skirts and
+  rear diffusers, plus gloss lips and mesh grilles and intakes, give the body
+  real material contrast.
+- Realistic lights: glass lenses with gradient, highlight streak and soft glow.
+  Headlights per car (slim LED, triple-bar Mustang, round Supra, oval 911,
+  pop-up Trueno, rally WRX), and tail lights (round RX-7, three-bar Mustang,
+  full-width 911 light bar, split Trueno lamps and more).
+- Extra details: polished exhaust tips, licence plates with the car number,
+  chrome bumper strip on the Trueno, door shut lines with highlights, metal
+  door handles and mirror caps, and bonnet stripe designs per car.
+- New alloy rims: multi-spoke design per car (5, 6 or 8 spokes, twisted blades
+  on the 911) with polished lip, brake disc with drilled holes, brake caliper,
+  hub cap and five lug nuts.
+- Better paint shading (gloss band and fine metallic flake), darker glass with
+  two sky reflections, and tyre tread with angled blocks and grooves. Traffic
+  cars use the new paint and glass too.
+- Richer wraps: gradient bands, pinstripes, slashes with accent lines and
+  outlined racing roundels. `X`, `V`, `W`, `B`, `F`, `J`, `Q` and `Z` added to
+  the pixel font so "APEX" and "APEX DISTRICT" read correctly.
+- The atlas is built once per car when that car is first shown (about 0.25 s
+  on a desktop test machine) and then cached.
 
 ## Alpha 1.8 update
 
