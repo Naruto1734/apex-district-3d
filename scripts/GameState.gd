@@ -30,7 +30,7 @@ var cars: Array = [
 	{
 		"name": "2023 Nissan Z Performance",
 		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.90,   # rpm tone shift for this car
+		"engine_pitch": 0.92,   # rpm tone shift for this car
 		"price": 1500,
 		"drivetrain": "AWD",   # AWD = planted; RWD = slides under power
 		"accel": 13.0,          # forward acceleration in m/s^2
@@ -50,7 +50,7 @@ var cars: Array = [
 	{
 		"name": "1997 Mazda RX-7 Type RS",
 		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 1.16,   # rpm tone shift for this car
+		"engine_pitch": 1.15,   # rpm tone shift for this car
 		"price": 4000,
 		"drivetrain": "RWD",
 		"accel": 17.0,
@@ -70,7 +70,7 @@ var cars: Array = [
 	{
 		"name": "2024 Ford Mustang Dark Horse",
 		"engine": "v8",          # sound set: "v8" or "i4"
-		"engine_pitch": 1.00,   # rpm tone shift for this car
+		"engine_pitch": 0.90,   # rpm tone shift for this car
 		"price": 6000,
 		"drivetrain": "RWD",
 		"accel": 19.0,
@@ -90,7 +90,7 @@ var cars: Array = [
 	{
 		"name": "2022 Subaru WRX STI",
 		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.98,   # rpm tone shift for this car
+		"engine_pitch": 0.96,   # rpm tone shift for this car
 		"price": 8500,
 		"drivetrain": "AWD",
 		"accel": 18.5,
@@ -130,7 +130,7 @@ var cars: Array = [
 	{
 		"name": "2023 Porsche 911 Turbo S",
 		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.92,   # rpm tone shift for this car
+		"engine_pitch": 0.94,   # rpm tone shift for this car
 		"price": 20000,
 		"drivetrain": "AWD",
 		"accel": 24.0,
@@ -150,7 +150,7 @@ var cars: Array = [
 	{
 		"name": "1986 Toyota Sprinter Trueno",
 		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 1.10,   # rpm tone shift for this car
+		"engine_pitch": 1.12,   # rpm tone shift for this car
 		"price": 30000,
 		"drivetrain": "RWD",
 		"accel": 23.0,

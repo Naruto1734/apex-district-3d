@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 1.7** (shown on the HUD and in the pause menu).
+Current build: **Alpha 1.8** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -350,6 +350,29 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 1.8 update
+
+Alpha 1.8 rebalances the driving sounds (tested by measuring the audio files
+and the code-made samples, not by ear on a phone).
+
+- Idle now sits on the 850 rpm layer. Before, idle was mapped between the 850
+  and 2000 rpm layers, so it sounded too high and thin. The throttle free-revs
+  from idle.
+- Each car's engine pitch is now a playback pitch trim, so the idle tone is
+  different per car (V8 Mustang lowest, RX-7 and Trueno highest) without
+  jumping to the wrong layer. Pitches: Z 0.92, RX-7 1.15, Mustang 0.90,
+  WRX 0.96, Supra 0.88, 911 0.94, Trueno 1.12.
+- Engine level raised and the rpm layers trimmed (idle layer +1 dB, top layer
+  -1.5/-1.8 dB). Idle is clear on a phone speaker and full throttle is about
+  8 dB above idle. No clipping at full volume.
+- Tyre screech made rounder (softer upper tones, less hiss, lower pitch) and
+  quieter. Brake scrub, lift-off burble and shift blip raised so they can be
+  heard under the engine.
+- Engine start sound sits about 4 dB above idle instead of about 15 dB.
+- Gear shifts feel smoother: a short torque dip (quick fall, longer ease up)
+  plays on each upshift under throttle with a soft blip, revs drop faster,
+  and first gear starts from idle instead of jumping to 2000 rpm.
 
 ## Alpha 1.7 update
 
