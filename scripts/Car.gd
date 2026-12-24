@@ -786,6 +786,26 @@ func _position_clear(pos: Vector3) -> bool:
 	return space.intersect_shape(params, 1).is_empty()
 
 
+## Put the car back at its start point, upright, still and ready to drive.
+## The lobby calls this when a game mode starts.
+func start_at_spawn() -> void:
+	global_transform = _spawn
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	sleeping = false
+	_spin = 0.0
+	_reverse_hold = 0.0
+	_steer_angle = 0.0
+	_flipped_time = 0.0
+	_flip_prompted = false
+	_safe_timer = 0.0
+	is_upright = true
+	_last_safe = _spawn
+	_apply_touch_cleanup()
+	if audio != null and audio.has_method("restart_engine"):
+		audio.restart_engine()
+
+
 func respawn() -> void:
 	var yaw := _yaw_from_basis(global_transform.basis)
 	var pos := global_position

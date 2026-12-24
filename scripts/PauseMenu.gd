@@ -153,18 +153,19 @@ func _make_theme() -> Theme:
 
 
 func _build_main_panel() -> void:
-	_main_panel = _make_panel(Vector2(760, 430))
+	_main_panel = _make_panel(Vector2(760, 480))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 2.1", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 2.2", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
 	column.add_child(_make_button("RESET CAR", _on_reset))
 	column.add_child(_make_button("OPTIONS", _show_options))
+	column.add_child(_make_button("LOBBY / MAIN MENU", _on_lobby))
 
 
 func _build_options_panel() -> void:
@@ -417,6 +418,14 @@ func _on_reset() -> void:
 		get_tree().paused = false
 	if game != null:
 		game.reset_car()
+
+
+## Leave the current drive and open the start lobby (mode and options).
+func _on_lobby() -> void:
+	if visible:
+		close()
+	if game != null and game.has_method("open_lobby"):
+		game.open_lobby()
 
 
 func _on_music_toggled(on: bool) -> void:

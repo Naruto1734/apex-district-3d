@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.1** (shown on the HUD and in the pause menu).
+Current build: **Alpha 2.2** (shown on the HUD, in the lobby and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -55,6 +55,11 @@ installs without signing needs a paid Apple Developer account ($99 / year).
 
 The touch pads scale with the screen and keep a clear gap between BRAKE and GAS.
 A held pad gets a brighter ring, so a missed touch is easy to see.
+
+The game opens on the **start lobby**. Use **START** to play the selected mode,
+**MODES** to pick Free Roam, Speed Run or Drift Attack, **OPTIONS** for audio and
+graphics, or **QUIT GAME** to close. The Pause menu has a **LOBBY / MAIN MENU**
+button to come back to the lobby during a drive.
 
 ## The world (2 km × 2 km)
 
@@ -355,6 +360,40 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 2.2 update
+
+Alpha 2.2 adds a start lobby with game modes and options.
+
+**Lobby** (`scripts/Lobby.gd`)
+
+- Opens at launch over the paused game, with the HUD hidden. The city stays
+  visible behind a dark overlay.
+- Main page shows the current car, cash, selected mode and its note. Buttons:
+  **START <mode>**, **MODES**, **OPTIONS** and **QUIT GAME**.
+- A timed mode shows its result on the lobby main page when the clock reaches
+  zero, then the player can start again or pick another mode.
+- The Pause menu now has **LOBBY / MAIN MENU**. ESC goes back one page inside
+  the lobby.
+
+**Game modes**
+
+- **FREE ROAM**: the normal open game with coins, quests, speed traps, drift
+  zone, traffic, day-night cycle and garage.
+- **SPEED RUN**: 60 seconds. Hit 110 km/h or more in the Speed Trap. Each pass
+  at 110 km/h or more adds 15 seconds. The result shows passes and best speed.
+- **DRIFT ATTACK**: 60 seconds. Slide with GAS or DRIFT (handbrake) to build
+  points (12 points per m/s of sideways speed per second). The result shows
+  the total score.
+- The selected mode is saved in `user://settings.json` and used by START. Every
+  start resets the car to the start point, sets a fresh timer and score, and
+  clears the touch pads.
+
+**Lobby OPTIONS**
+
+- Music on/off and volume, car radio on/off and volume, and the four graphics
+  presets LOW, MID, HIGH and ULTRA, all applied at once. Player codes and the
+  Developer panel stay in the Pause menu.
 
 ## Alpha 2.1 update
 

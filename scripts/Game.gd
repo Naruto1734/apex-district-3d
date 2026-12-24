@@ -11,6 +11,7 @@ var quests: Node
 var traffic: Node3D
 var radio: Node
 var pause_menu = null
+var lobby = null
 
 var environment: Environment
 var sun: DirectionalLight3D
@@ -26,6 +27,19 @@ var _current_scale := 0.8
 var _adapt_timer := 0.0
 var _adapt_frames := 0
 var _adapt_cooldown := 0.0
+
+# Game modes picked in the lobby: 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack.
+const SPEED_RUN_TIME := 60.0
+const DRIFT_ATTACK_TIME := 60.0
+const SPEED_RUN_TARGET := 110.0
+const SPEED_RUN_BONUS := 15.0
+const DRIFT_POINTS_PER_SLIP := 12.0
+var _mode := 0
+var _mode_running := false
+var _mode_time_left := 0.0
+var _mode_runs := 0
+var _mode_best := 0.0
+var _mode_score := 0.0
 
 # Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
 # scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x (desktop only,
@@ -57,6 +71,7 @@ func _ready() -> void:
 	_build_radio()
 	_build_hud()
 	_build_pause_menu()
+	_build_lobby()
 	_build_coins()
 	_build_quests()
 	_build_day_night()
@@ -64,6 +79,8 @@ func _ready() -> void:
 	_wire_new_features()
 	_apply_graphics()
 	apply_debug_info()
+	# Open on the lobby. The world is ready behind it, paused until START.
+	open_lobby()
 
 
 func _build_environment() -> void:
@@ -245,6 +262,13 @@ func _build_pause_menu() -> void:
 	add_child(pause_menu)
 
 
+func _build_lobby() -> void:
+	lobby = preload("res://scripts/Lobby.gd").new()
+	lobby.game = self
+	add_child(lobby)
+	lobby.start_requested.connect(_on_lobby_start_requested)
+
+
 func _build_coins() -> void:
 	coin_field = preload("res://scripts/CoinField.gd").new()
 	coin_field.spots = world.coin_spots()
@@ -281,6 +305,13 @@ func _on_speed_trap_awarded(amount: int, top_kmh: float) -> void:
 		hud.show_toast("SPEED TRAP  %d km/h   +$%s" % [int(top_kmh), _money(amount)])
 	else:
 		hud.show_toast("SPEED TRAP  %d km/h   - too slow for cash" % int(top_kmh))
+	# Speed Run mode: every pass at the target speed adds time to the clock.
+	if _mode == 1 and _mode_running:
+		_mode_best = maxf(_mode_best, top_kmh)
+		if top_kmh >= SPEED_RUN_TARGET:
+			_mode_runs += 1
+			_mode_time_left += SPEED_RUN_BONUS
+			hud.show_toast("SPEED RUN  +%d s   RUNS %d" % [int(SPEED_RUN_BONUS), _mode_runs], 2.0)
 
 
 func _on_drift_awarded(amount: int, points: float) -> void:
@@ -293,6 +324,10 @@ func _on_drift_awarded(amount: int, points: float) -> void:
 
 ## Short text for the top of the HUD.
 func get_status_text() -> String:
+	if _mode == 1 and _mode_running:
+		return "SPEED RUN   %d s left   RUNS %d   BEST %d km/h" % [int(ceil(_mode_time_left)), _mode_runs, int(round(_mode_best))]
+	if _mode == 2 and _mode_running:
+		return "DRIFT ATTACK   %d s left   SCORE %d pts" % [int(ceil(_mode_time_left)), int(_mode_score)]
 	var parts: Array[String] = []
 	var drift: String = world.drift_zone.get_status()
 	if drift != "":
@@ -346,15 +381,110 @@ func on_pause_closed() -> void:
 		car.controls_enabled = true
 	if hud != null:
 		hud.set_driving_ui_visible(true)
-	#if phones drop resolution while paused, let them settle again after resume.
+	# If phones drop resolution while paused, let them settle again after resume.
 	_adapt_timer = 0.0
 	_adapt_frames = 0
+
+
+# ---------------------------------------------------------------- lobby -----
+
+## Open the start lobby: the world pauses behind the menu. The optional result
+## line shows the score from a timed mode that just ended.
+func open_lobby(result_text: String = "") -> void:
+	_mode_running = false
+	if pause_menu != null and pause_menu.visible:
+		pause_menu.close()
+	Controls.clear_touch()
+	if hud != null:
+		hud.close_garage()
+		hud.set_driving_ui_visible(false)
+		hud.visible = false
+	if car != null:
+		car.controls_enabled = false
+	if not get_tree().paused:
+		get_tree().paused = true
+	if lobby != null:
+		lobby.open(result_text)
+
+
+## Lobby START button: close the lobby, put the car at the start point and run
+## the selected mode.
+func _on_lobby_start_requested(mode_index: int) -> void:
+	Settings.set_game_mode(mode_index)
+	get_tree().paused = false
+	if lobby != null:
+		lobby.close()
+	if hud != null:
+		hud.visible = true
+		hud.set_driving_ui_visible(true)
+	if car != null:
+		car.controls_enabled = true
+	_start_mode(int(Settings.game_mode))
+
+
+## Start a mode fresh: resets the timer, score and car position.
+func _start_mode(mode_index: int) -> void:
+	_mode = clampi(mode_index, 0, Settings.MODE_NAMES.size() - 1)
+	_mode_running = false
+	_mode_time_left = 0.0
+	_mode_runs = 0
+	_mode_best = 0.0
+	_mode_score = 0.0
+	if _mode == 1:
+		_mode_running = true
+		_mode_time_left = SPEED_RUN_TIME
+	elif _mode == 2:
+		_mode_running = true
+		_mode_time_left = DRIFT_ATTACK_TIME
+	if car != null and car.has_method("start_at_spawn"):
+		car.start_at_spawn()
+	_adapt_timer = 0.0
+	_adapt_frames = 0
+	if hud != null:
+		hud.show_toast("MODE: %s" % Settings.MODE_NAMES[_mode], 2.0)
+
+
+## One tick of a timed mode. Speed Run only counts the clock here; Speed Trap
+## passes add time in _on_speed_trap_awarded. Drift Attack counts slides.
+func _tick_mode(delta: float) -> void:
+	if _mode == 2 and car != null:
+		var driving: bool = Controls.throttle > 0.0 or Controls.handbrake
+		if bool(car.is_drifting) and driving:
+			_mode_score += float(car.slip_speed) * DRIFT_POINTS_PER_SLIP * delta
+	_mode_time_left -= delta
+	if _mode_time_left <= 0.0:
+		_mode_time_left = 0.0
+		_finish_mode()
+
+
+func _finish_mode() -> void:
+	_mode_running = false
+	var result := ""
+	if _mode == 1:
+		result = "SPEED RUN RESULT:  %d runs  -  best %d km/h" % [_mode_runs, int(round(_mode_best))]
+	elif _mode == 2:
+		result = "DRIFT ATTACK RESULT:  %d pts" % int(_mode_score)
+	open_lobby(result)
+
+
+func current_mode() -> int:
+	return _mode
+
+
+func is_mode_running() -> bool:
+	return _mode_running
+
+
+func get_mode_time_left() -> float:
+	return _mode_time_left
 
 
 ## Phone frame-rate guard: lower the 3D resolution when the game cannot hold
 ## about 50 FPS, and raise it again when the phone keeps up. Desktop is left
 ## at the exact preset scale.
 func _process(delta: float) -> void:
+	if _mode_running and not get_tree().paused:
+		_tick_mode(delta)
 	if not Settings.is_mobile() or get_tree().paused:
 		return
 	_adapt_timer += delta
