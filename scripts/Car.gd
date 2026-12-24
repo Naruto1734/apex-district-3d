@@ -27,6 +27,9 @@ const BODY_Y := 0.30                # chassis lift so the wheels show below the 
 const REVERSE_HOLD_SECONDS := 0.45  # brake must be held this long before reverse
 const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 
+# The Lamborghini (car 7) gets its own low-poly wedge body built in
+# _build_lambo(). The other cars share the generic box body and decals.
+
 var _wheels: Array = []        # wheel spin nodes (all four)
 var _front_hubs: Array = []    # steering nodes (front only)
 var _hub_info: Array = []      # {hub, side, front}: moved when the car body changes
@@ -42,6 +45,7 @@ var _spoiler_mesh: BoxMesh
 var _front_lamps: Array = []
 var _rear_lamps: Array = []
 var _rim_material: StandardMaterial3D
+var _lambo_root: Node3D
 
 const TEX = preload("res://scripts/TextureLibrary.gd")
 var _shape: CollisionShape3D
@@ -258,6 +262,139 @@ func _build_body() -> void:
 	_spoiler.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_spoiler)
 
+	_build_lambo()
+
+
+## Low-poly Lamborghini Aventador body: a wedge lofted from cross sections
+## along the car length, a dark glass cabin, side intake scoops, front
+## splitter, rear diffuser and a rear wing. Wheels, physics and camera stay
+## on the shared car, so handling is unchanged.
+func _build_lambo() -> void:
+	_lambo_root = Node3D.new()
+	_lambo_root.visible = false
+	add_child(_lambo_root)
+
+	# Solid glossy yellow paint. The garage paint does not change it.
+	var body_mat := StandardMaterial3D.new()
+	body_mat.albedo_color = Color(1.0, 0.80, 0.04)
+	body_mat.metallic = 0.4
+	body_mat.roughness = 0.25
+	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Flat panels: skip received shadows to avoid self-shadow dither noise.
+	# The body still casts its shadow on the road.
+	body_mat.disable_receive_shadows = true
+
+	# Dark glass for the windows.
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.05, 0.07, 0.10, 0.6)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.1
+	glass_mat.metallic = 0.2
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	# Matte dark trim for intakes, splitter, diffuser and wing.
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.035, 0.035, 0.04)
+	trim_mat.roughness = 0.65
+	trim_mat.metallic = 0.1
+	trim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	trim_mat.disable_receive_shadows = true
+
+	# Body wedge: [z, top y, top half-width, bottom half-width, bottom y].
+	# The nose is at -Z, the tail at +Z. The ground is at y = -0.40.
+	# The sides are vertical (same top and bottom half-width) so the flat
+	# panels stay free of shadow acne.
+	var body_slices: Array = [
+		[-2.36, -0.08, 0.64, 0.64, -0.16],
+		[-2.05, 0.02, 0.86, 0.86, -0.24],
+		[-1.40, 0.14, 1.00, 1.00, -0.27],
+		[-1.00, 0.26, 1.00, 1.00, -0.28],
+		[-0.55, 0.33, 1.00, 1.00, -0.28],
+		[0.35, 0.38, 1.00, 1.00, -0.28],
+		[1.10, 0.43, 1.00, 1.00, -0.26],
+		[1.95, 0.50, 1.00, 1.00, -0.18],
+		[2.36, 0.42, 0.98, 0.98, -0.08],
+	]
+	_add_lambo_mesh(_lambo_root, _loft_mesh(body_slices), body_mat)
+
+	# Glass cabin: angled windshield, flat low roof, sloped rear engine deck.
+	var glass_slices: Array = [
+		[-1.05, 0.28, 0.85, 0.85, 0.18],
+		[-0.55, 0.52, 0.74, 0.90, 0.18],
+		[-0.18, 0.72, 0.62, 0.92, 0.18],
+		[0.62, 0.72, 0.60, 0.92, 0.18],
+		[1.05, 0.61, 0.66, 0.90, 0.18],
+		[1.62, 0.49, 0.76, 0.88, 0.18],
+	]
+	# Glass does not cast shadows (less self-shadow noise on the body).
+	var glass_node := _add_lambo_mesh(_lambo_root, _loft_mesh(glass_slices), glass_mat)
+	glass_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Dark cabin floor just above the body top, so the yellow body does not
+	# show through the translucent glass. z and y follow the body top line.
+	var floor_slices: Array = [
+		[-1.02, 0.28], [-0.55, 0.35], [0.35, 0.40], [1.10, 0.45], [1.58, 0.50],
+	]
+	var cabin_floor: Array = []
+	for i in floor_slices.size() - 1:
+		var fa: Array = floor_slices[i]
+		var fb: Array = floor_slices[i + 1]
+		var faz := float(fa[0])
+		var fay := float(fa[1])
+		var fbz := float(fb[0])
+		var fby := float(fb[1])
+		var f_inside := Vector3(0.0, minf(fay, fby) - 0.15, (faz + fbz) * 0.5)
+		cabin_floor.append([
+			Vector3(-0.84, fay, faz), Vector3(0.84, fay, faz),
+			Vector3(0.84, fby, fbz), Vector3(-0.84, fby, fbz), f_inside,
+		])
+	_add_lambo_mesh(_lambo_root, _quads_mesh(cabin_floor), trim_mat)
+
+	# Yellow roof panel on top of the glass roof.
+	_add_lambo_box(_lambo_root, Vector3(1.26, 0.03, 0.80), Vector3(0.0, 0.725, 0.22), body_mat)
+
+	# Side intake scoops behind the doors, one on each side.
+	var intake_quads: Array = []
+	for side in [-1.0, 1.0]:
+		var x: float = side * 1.035
+		intake_quads.append([
+			Vector3(x, -0.10, 0.38), Vector3(x, 0.24, 0.38),
+			Vector3(x, 0.36, 1.18), Vector3(x, -0.12, 1.18),
+			Vector3(0.0, 0.10, 0.78),
+		])
+	_add_lambo_mesh(_lambo_root, _quads_mesh(intake_quads), trim_mat)
+
+	# Front splitter, rear diffuser with fins, rear wing on two posts.
+	_add_lambo_box(_lambo_root, Vector3(1.62, 0.035, 0.40), Vector3(0.0, -0.27, -2.22), trim_mat)
+	_add_lambo_box(_lambo_root, Vector3(1.52, 0.14, 0.20), Vector3(0.0, -0.12, 2.30), trim_mat)
+	for fx in [-0.55, -0.18, 0.18, 0.55]:
+		_add_lambo_box(_lambo_root, Vector3(0.03, 0.16, 0.28), Vector3(fx, -0.13, 2.34), trim_mat)
+	for side in [-1.0, 1.0]:
+		_add_lambo_box(_lambo_root, Vector3(0.05, 0.20, 0.12), Vector3(side * 0.60, 0.54, 2.14), trim_mat)
+	_add_lambo_box(_lambo_root, Vector3(1.74, 0.04, 0.38), Vector3(0.0, 0.66, 2.20), trim_mat, -0.08)
+
+	# Headlight and tail light bars. They join the shared lamp lists, so the
+	# night beam and the brake glow still work.
+	for side in [-1.0, 1.0]:
+		var head_mat := StandardMaterial3D.new()
+		head_mat.albedo_color = Color(1.0, 0.97, 0.86)
+		head_mat.emission_enabled = true
+		head_mat.emission = Color(1.0, 0.95, 0.7)
+		head_mat.emission_energy_multiplier = 0.7
+		var head := _add_lambo_box(_lambo_root, Vector3(0.30, 0.035, 0.14), Vector3(side * 0.56, 0.035, -2.02), head_mat, -0.30)
+		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_front_lamp_mats.append(head_mat)
+
+		var tail_mat := StandardMaterial3D.new()
+		tail_mat.albedo_color = Color(0.45, 0.06, 0.05)
+		tail_mat.roughness = 0.35
+		tail_mat.emission_enabled = true
+		tail_mat.emission = Color(1.0, 0.12, 0.08)
+		tail_mat.emission_energy_multiplier = 0.45
+		var tail := _add_lambo_box(_lambo_root, Vector3(0.40, 0.06, 0.03), Vector3(side * 0.50, 0.30, 2.36), tail_mat)
+		tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_brake_materials.append(tail_mat)
+
 
 func _build_wheels() -> void:
 	var tyre := StandardMaterial3D.new()
@@ -404,10 +541,113 @@ func _decal_quad_mesh(rect: Rect2, w: float, h: float) -> ArrayMesh:
 	return mesh
 
 
+## Append one flat-shaded quad (a, b, c, d) to a SurfaceTool. The normal
+## faces away from `inside`, so each face is lit on its outer side.
+func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3) -> void:
+	# Right-hand normal of the vertex order a, b, c.
+	var n := (b - a).cross(c - a).normalized()
+	var n_out: bool = n.dot((a + b + c + d) * 0.25 - inside) > 0.0
+	if n_out:
+		# The order is counter-clockwise seen from outside. Godot draws
+		# clockwise faces as front faces, so swap two corners.
+		var t := b
+		b = d
+		d = t
+	else:
+		n = -n
+	for p in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.add_vertex(p)
+
+
+## Build one flat-shaded mesh from a list of [a, b, c, d, inside] quads.
+func _quads_mesh(quads: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in quads:
+		_add_quad(st, q[0], q[1], q[2], q[3], q[4])
+	return st.commit()
+
+
+## Loft a closed low-poly hull from cross sections [z, top y, top half-width,
+## bottom half-width, bottom y]. Each slice is a trapezoid; neighbours are
+## joined by flat quads, plus a front cap and a rear cap.
+func _loft_mesh(slices: Array) -> ArrayMesh:
+	var quads: Array = []
+	for i in slices.size() - 1:
+		var a: Array = slices[i]
+		var b: Array = slices[i + 1]
+		var az := float(a[0])
+		var ay_t := float(a[1])
+		var aw_t := float(a[2])
+		var aw_b := float(a[3])
+		var ay_b := float(a[4])
+		var bz := float(b[0])
+		var by_t := float(b[1])
+		var bw_t := float(b[2])
+		var bw_b := float(b[3])
+		var by_b := float(b[4])
+		var a_tl := Vector3(-aw_t, ay_t, az)
+		var a_tr := Vector3(aw_t, ay_t, az)
+		var a_br := Vector3(aw_b, ay_b, az)
+		var a_bl := Vector3(-aw_b, ay_b, az)
+		var b_tl := Vector3(-bw_t, by_t, bz)
+		var b_tr := Vector3(bw_t, by_t, bz)
+		var b_br := Vector3(bw_b, by_b, bz)
+		var b_bl := Vector3(-bw_b, by_b, bz)
+		var inside := Vector3(0.0, (ay_t + ay_b + by_t + by_b) * 0.25, (az + bz) * 0.5)
+		quads.append([a_tl, a_tr, b_tr, b_tl, inside])  # top
+		quads.append([a_br, a_bl, b_bl, b_br, inside])  # bottom
+		quads.append([a_bl, a_tl, b_tl, b_bl, inside])  # left (-X)
+		quads.append([a_tr, a_br, b_br, b_tr, inside])  # right (+X)
+	# Front and rear caps.
+	var f: Array = slices[0]
+	var fz := float(f[0])
+	var f_t := float(f[1])
+	var f_wt := float(f[2])
+	var f_wb := float(f[3])
+	var f_b := float(f[4])
+	var f_inside := Vector3(0.0, (f_t + f_b) * 0.5, fz + 0.3)
+	quads.append([Vector3(-f_wt, f_t, fz), Vector3(-f_wb, f_b, fz), Vector3(f_wb, f_b, fz), Vector3(f_wt, f_t, fz), f_inside])
+	var l: Array = slices[slices.size() - 1]
+	var lz := float(l[0])
+	var l_t := float(l[1])
+	var l_wt := float(l[2])
+	var l_wb := float(l[3])
+	var l_b := float(l[4])
+	var l_inside := Vector3(0.0, (l_t + l_b) * 0.5, lz - 0.3)
+	quads.append([Vector3(l_wt, l_t, lz), Vector3(l_wb, l_b, lz), Vector3(-l_wb, l_b, lz), Vector3(-l_wt, l_t, lz), l_inside])
+	return _quads_mesh(quads)
+
+
+## Add a flat-shaded mesh to the Lamborghini body group.
+func _add_lambo_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(node)
+	return node
+
+
+## Add a simple box part to the Lamborghini body group.
+func _add_lambo_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, rot_x: float = 0.0) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	node.mesh = box
+	node.material_override = mat
+	node.position = pos
+	node.rotation.x = rot_x
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(node)
+	return node
+
+
 ## Re-read cash upgrades and paint. Called when the garage changes something.
 func apply_state() -> void:
 	stats = GameState.get_stats()
-	var index := clampi(GameState.current_car, 0, 6)
+	var index := clampi(GameState.current_car, 0, GameState.cars.size() - 1)
 	var size: Vector3 = stats.body_size
 	if _shape != null and _shape.shape is BoxShape3D:
 		_shape.shape.size = Vector3(size.x, 0.8, size.z)
@@ -471,6 +711,31 @@ func apply_state() -> void:
 	if _rim_material != null:
 		_rim_material.albedo_texture = TEX.car_rim(index)
 		_rim_material.albedo_color = stats.get("rim", Color(0.85, 0.87, 0.90))
+
+	# The Lamborghini has its own wedge body; hide the generic box parts for it.
+	var is_photo := String(stats.get("custom_body", "")) != ""
+	if _lambo_root != null:
+		_lambo_root.visible = is_photo
+	if _body_mesh != null:
+		_body_mesh.visible = not is_photo
+	if _cabin != null:
+		_cabin.visible = (not is_photo) and not _cabin_hidden
+	if _stripe != null:
+		_stripe.visible = not is_photo
+	if _spoiler != null:
+		_spoiler.visible = (not is_photo) and bool(stats.get("spoiler", false))
+	if _decal_front != null:
+		_decal_front.visible = not is_photo
+	if _decal_rear != null:
+		_decal_rear.visible = not is_photo
+	if _decal_left != null:
+		_decal_left.visible = not is_photo
+	if _decal_right != null:
+		_decal_right.visible = not is_photo
+	for info in _front_lamps:
+		(info.node as Node3D).visible = not is_photo
+	for info in _rear_lamps:
+		(info.node as Node3D).visible = not is_photo
 
 
 ## Graphics preset hook: length of the short-range headlight beam.
@@ -761,7 +1026,7 @@ func set_cabin_hidden(hidden: bool) -> void:
 		return
 	_cabin_hidden = hidden
 	if _cabin != null:
-		_cabin.visible = not hidden
+		_cabin.visible = (not hidden) and String(stats.get("custom_body", "")) == ""
 
 
 ## Clean reset. Keeps the current road position when it is safe, or moves to

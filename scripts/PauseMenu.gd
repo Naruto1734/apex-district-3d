@@ -159,7 +159,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 2.2", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 2.3", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
@@ -307,7 +307,7 @@ func _build_developer_panel() -> void:
 	column.add_child(_dev_state_label)
 
 	column.add_child(_make_button("ADD $10,000 TEST CASH", _on_dev_cash))
-	column.add_child(_make_button("UNLOCK ALL 7 CARS", _on_dev_cars))
+	column.add_child(_make_button("UNLOCK ALL 8 CARS", _on_dev_cars))
 	column.add_child(_make_button("MAX UPGRADES", _on_dev_upgrades))
 
 	_debug_button = _make_button("DEBUG INFO: OFF", _on_dev_debug)

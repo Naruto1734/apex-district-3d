@@ -152,7 +152,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("APEX DISTRICT 3D", 46, Color(0.80, 0.92, 1.0)))
-	column.add_child(_make_label("START LOBBY   ALPHA 2.2", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("START LOBBY   ALPHA 2.3", 18, Color(0.62, 0.76, 0.92)))
 
 	_result_label = _make_label("", 20, Color(1.0, 0.82, 0.35))
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

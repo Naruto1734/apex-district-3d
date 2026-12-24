@@ -1,7 +1,7 @@
 extends Node
 ## Global game data (autoload "GameState").
 ##
-## Owns: cash, the two test cars, owned cars, the current car, upgrade levels
+## Owns: cash, the garage cars, owned cars, the current car, upgrade levels
 ## and paint. Everything here is saved to user://apex_save.json.
 ##
 ## Tuning lives in the dictionaries below so this prototype is easy to expand.
@@ -21,7 +21,7 @@ var paint_colors: Array = [
 ]
 
 
-# Seven real-name cars in the style of a Forza Horizon roster. Values are
+# Eight real-name cars in the style of a Forza Horizon roster. Values are
 # arcade numbers, not real physics.
 # Index 0 is the free starter car; the others are bought in the garage.
 # Visual keys (cabin_size, cabin_z, stripe, spoiler, rim) give each car its own
@@ -166,6 +166,28 @@ var cars: Array = [
 		"spoiler": false,
 		"rim": Color(0.80, 0.80, 0.82),
 		"color": Color(0.95, 0.95, 0.93),
+	},
+	{
+		# Yellow Lamborghini with its own low-poly wedge body (Car.gd).
+		"name": "2023 Lamborghini Aventador SVJ",
+		"engine": "v8",          # sound set: "v8" or "i4"
+		"engine_pitch": 0.84,   # rpm tone shift for this car
+		"price": 50000,
+		"drivetrain": "AWD",
+		"accel": 32.0,
+		"top_speed": 97.22,     # m/s = 350 km/h, this car only
+		"reverse_speed": 13.0,
+		"turn_rate": 2.60,
+		"grip": 16.0,
+		"drift_grip": 2.3,
+		"body_size": Vector3(2.10, 0.78, 4.70),
+		"cabin_size": Vector3(1.40, 0.40, 1.70),
+		"cabin_z": 0.20,
+		"stripe": Color(0.93, 0.73, 0.20),
+		"spoiler": false,
+		"rim": Color(0.88, 0.88, 0.90),
+		"color": Color(0.92, 0.71, 0.22),
+		"custom_body": "lambo",
 	},
 ]
 

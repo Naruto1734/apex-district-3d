@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.2** (shown on the HUD, in the lobby and in the pause menu).
+Current build: **Alpha 2.3** (shown on the HUD, in the lobby and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -120,7 +120,7 @@ Player codes: `APEX2026` (+$2,500), `DRIFTKING` (+$5,000), `GOLDENRUN` (+$1,000)
 and `TUNER10` (+$10,000).
 
 There is also a separate **developer code** field. The exact code unlocks a
-Developer panel with test tools: add $10,000 test cash, unlock all 7 cars, max
+Developer panel with test tools: add $10,000 test cash, unlock all 8 cars, max
 upgrades, debug info (frame rate and car position) and reset save data.
 
 ## Quests
@@ -201,7 +201,7 @@ coins, quests, save/load) and adds:
   large drift park.
 - **NPC traffic** with lane driving, collision, and distance-based spawning and
   despawning. Low adds 2 cars, Mid 4, High 7, Ultra 10.
-- **Real car names** for all 7 cars, with own body, cabin, stripe, spoiler and
+- **Real car names** for all 8 cars, with own body, cabin, stripe, spoiler and
   rim colour.
 - **More small textures**: glass cabin, glass tower facade, gravel roofs, and
   each car keeps its panel shading, lights and wheel detail.
@@ -360,6 +360,27 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 2.3 update
+
+Alpha 2.3 adds the 2023 Lamborghini Aventador SVJ as the 8th car.
+
+- **Low-poly Lamborghini wedge body** (`scripts/Car.gd`, `_build_lambo`): an
+  ArrayMesh hull lofted from cross sections, with a low sloped nose, angled
+  windshield, flat low roof, sloped rear engine cover, side intake scoops,
+  front splitter, rear diffuser with fins and a rear wing.
+- **Materials**: glossy yellow body (metallic 0.4, roughness 0.25) and dark
+  glass (alpha 0.6, roughness 0.1). The garage paint colours do not change
+  the yellow body.
+- **No 2D texture on the body**: the stretched sheet panels are removed.
+  The car uses its 3D wheels at the shared wheel positions.
+- **Physics and camera unchanged**: the Lamborghini uses the same car
+  controller, collision box and camera nodes as the other cars.
+- **350 km/h top speed** (97.22 m/s) for this car only. The other 7 cars keep
+  their own speeds. Upgrades still add their normal bonus on top.
+- **Garage**: the car costs $50,000. The Pause menu developer button now reads
+  **UNLOCK ALL 8 CARS**.
+- The weight of the car is 1,100 kg, the same as the other cars.
 
 ## Alpha 2.2 update
 

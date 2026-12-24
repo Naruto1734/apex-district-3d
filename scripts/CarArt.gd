@@ -12,10 +12,12 @@ extends RefCounted
 ## gradient wraps with pinstripes. Everything is original and made here.
 ## Decals use alpha where the garage paint must show through.
 ##
-## Since Alpha 2.0 the seven atlases and rims are pre-baked to PNG in
-## res://assets/cars (compressed with mipmaps) and loaded on the phone. The
-## drawing code below is the fallback if those files are missing. Drawing the
-## 1024 px atlas on the phone caused slow startup freezes and black screens.
+## Since Alpha 2.0 the atlases and rims are pre-baked to PNG in
+## res://assets/cars (compressed with mipmaps) and loaded on the phone. Car 7
+## (Lamborghini) has its own low-poly wedge body in Car.gd; rim_7.png gives
+## its wheel face. The drawing code below is the fallback if those files are
+## missing. Drawing the 1024 px atlas on the phone caused slow startup freezes
+## and black screens.
 
 static var _cache: Dictionary = {}
 
@@ -276,6 +278,10 @@ static func _car_spec(index: int) -> Dictionary:
 		# 6 - 1986 Toyota Sprinter Trueno: panda two-tone with "86".
 		{"head": "rect_popup", "tail": "rect_split", "grille": "slats", "vent": "door_trim", "spokes": 8, "twist": false, "bumper": "black",
 			"livery": {"style": "panda", "primary": Color(0.07, 0.07, 0.09), "secondary": Color(0.96, 0.96, 0.95), "number": "86", "sponsor": "TRUENO"}},
+		# 7 - 2023 Lamborghini Aventador SVJ. The real look comes from the baked
+		# photo sheet atlas_7.png and rim_7.png; this spec is only a fallback.
+		{"head": "slim_oval", "tail": "dual_round", "grille": "wide", "vent": "hood", "spokes": 5, "twist": true, "bumper": "splitter",
+			"livery": {"style": "slash", "primary": Color(0.07, 0.07, 0.09), "secondary": Color(0.93, 0.73, 0.20), "number": "77", "sponsor": "SVJ"}},
 	]
 	return specs[clampi(index, 0, specs.size() - 1)]
 
