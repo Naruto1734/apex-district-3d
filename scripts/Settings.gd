@@ -12,6 +12,8 @@ const GRAPHICS_NAMES := ["LOW", "MID", "HIGH", "ULTRA"]
 # Day-night cycle speed in game hours per real second. 24 h = 240 s at 1x.
 const DAY_SPEED_VALUES := [0.0, 0.04, 0.1, 0.25, 0.5]
 const DAY_SPEED_NAMES := ["OFF", "0.5x", "1x", "2.5x", "5x"]
+# Bumped when the phone auto-tune changes, so older saves pick it up once.
+const TUNE_VERSION := 1
 
 var music_enabled := true
 var music_volume := 0.45   # 0..1
@@ -24,10 +26,58 @@ var radio_volume := 0.5    # 0..1
 var claimed_codes: Array = []
 var developer_unlocked := false
 var debug_info := false
+var tune_version := 0
 
 
 func _ready() -> void:
 	_load()
+
+
+# ------------------------------------------------------------ device tune ---
+
+## True on Android and iOS.
+static func is_mobile() -> bool:
+	return OS.has_feature("mobile")
+
+
+## Device model text on a phone, or the OS name on a desktop.
+static func device_label() -> String:
+	var model := ""
+	if OS.has_method("get_model_name"):
+		model = str(OS.get_model_name())
+	if model == "":
+		model = OS.get_name()
+	return model
+
+
+## Total physical memory in GB. 0 when the OS does not report it.
+static func memory_gb() -> float:
+	var info: Dictionary = OS.get_memory_info()
+	return float(info.get("physical", 0)) / 1073741824.0
+
+
+## True for older or low-memory phones such as an iPhone 7 (2 GB RAM,
+## PowerVR GPU) or a 2-3 GB Android phone. These start on LOW.
+static func is_low_power_phone() -> bool:
+	if not is_mobile():
+		return false
+	var ram := memory_gb()
+	if ram > 0.0 and ram <= 3.0:
+		return true
+	var model := device_label().to_lower()
+	var gpu := RenderingServer.get_video_adapter_name().to_lower()
+	for key in ["iphone9", "iphone 7", "powervr"]:
+		if model.contains(key) or gpu.contains(key):
+			return true
+	return false
+
+
+## Safe starting preset: LOW on weak phones, MID on stronger phones and on
+## desktop. Used only on first run and once for old phone saves.
+static func recommended_graphics() -> int:
+	if not is_mobile():
+		return 1
+	return 0 if is_low_power_phone() else 1
 
 
 func set_music_enabled(on: bool) -> void:
@@ -113,6 +163,7 @@ func save() -> void:
 		"claimed_codes": claimed_codes,
 		"developer_unlocked": developer_unlocked,
 		"debug_info": debug_info,
+		"tune_version": tune_version,
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -124,6 +175,8 @@ func save() -> void:
 
 func _load() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
+		graphics = recommended_graphics()
+		tune_version = TUNE_VERSION
 		return
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if file == null:
@@ -143,6 +196,14 @@ func _load() -> void:
 	radio_volume = clampf(float(parsed.get("radio_volume", 0.5)), 0.0, 1.0)
 	developer_unlocked = bool(parsed.get("developer_unlocked", false))
 	debug_info = bool(parsed.get("debug_info", false))
+	tune_version = int(parsed.get("tune_version", 0))
+	# Old phone saves were tuned before the phone changes. Pick the safe preset
+	# once; after that the player's own choice is kept.
+	if tune_version < TUNE_VERSION:
+		if is_mobile():
+			graphics = recommended_graphics()
+		tune_version = TUNE_VERSION
+		save()
 
 	claimed_codes.clear()
 	for value in parsed.get("claimed_codes", []):

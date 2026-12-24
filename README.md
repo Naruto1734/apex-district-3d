@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.0** (shown on the HUD and in the pause menu).
+Current build: **Alpha 2.1** (shown on the HUD and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -95,12 +95,17 @@ the menus stay live. Resume, Reset Car and Options are in that menu.
   pad loop), so the project still has no audio file.
 - **Graphics**: four presets that apply at once and save to `user://settings.json`:
 
-| Preset | Render scale | MSAA | Shadows | View (far) | Fog | Drift smoke | NPC cars |
+| Preset | Render scale | MSAA (desktop) | Shadows | View (far) | Fog | Drift smoke | NPC cars |
 |---|---|---|---|---|---|---|---|
-| LOW | 0.65 | off | off | 180 m | tight | 4 puffs | 2 |
-| MID (default) | 0.80 | off | soft, 60 m | 320 m | medium | 14 puffs | 4 |
-| HIGH | 1.0 | 2x | 120 m | 650 m | light | 20 puffs | 7 |
-| ULTRA | 1.0 | 4x | 180 m | 1150 m | very light | 28 puffs | 10 |
+| LOW | 0.65 | off | off | 170 m | tight | 4 puffs | 2 |
+| MID (default) | 0.80 | off | soft, 50 m | 280 m | medium | 10 puffs | 4 |
+| HIGH | 1.0 | 2x | 100 m | 600 m | light | 20 puffs | 7 |
+| ULTRA | 1.0 | 4x | 170 m | 1150 m | very light | 28 puffs | 10 |
+
+Phones always run MSAA off. On a phone the game also picks a safe starting
+preset (LOW on weak or low-memory phones such as iPhone 7, MID on other
+phones), caps the frame rate at 60 FPS and lowers the 3D resolution when the
+frame rate drops below 50 FPS.
 
 - **Codes**: a text field for player codes. Each code can be used once.
 
@@ -350,6 +355,31 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 2.1 update
+
+Alpha 2.1 optimises the game for iPhone 7 and Vivo Y28e 5G and similar phones.
+
+- **Phone auto tuning.** First run on a phone, and once for old phone saves,
+  picks LOW on weak or low-memory phones (iPhone 7, 2-3 GB RAM, PowerVR GPU)
+  and MID on other phones. Desktop keeps MID. The player can still change it.
+- **Auto resolution on phones.** Phones cap the frame rate at 60 FPS, run MSAA
+  off, use a 1024 px shadow map, and step the 3D resolution down (to 65% of the
+  preset scale) when the frame rate falls below 50 FPS, then step it back up.
+- **Batched world.** City buildings are merged into 7 meshes (four facade
+  styles, roofs, roof details, neon trim) and keep their colliders. Street
+  lights are 4 MultiMeshes, crosswalks 1, park and arena markers 4, hills 1,
+  coins 4. In the city overview this cut draw calls from 822 to 224, materials
+  from 628 to 132, and nodes from 1500 to 663 on the test machine.
+- **Cheaper shadows and traffic.** Small car parts, traffic parts, tree crowns,
+  road details and coin visuals no longer cast shadows. The 10 NPC cars share
+  a small set of materials instead of one set per car.
+- **Less per-frame work.** The HUD only rewrites speed and status text when the
+  values change. The car stops wheel-contact checks at the first wheel that
+  touches the ground.
+- Tested with 58 headless checks and a windowed OpenGL run (60 FPS at the start
+  and night chase views on a desktop test machine). Not tested on a real
+  iPhone 7 or Vivo Y28e 5G.
 
 ## Alpha 2.0 update
 

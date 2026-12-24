@@ -31,11 +31,53 @@ var _pool: Array = []          # [{body, lane, dist, cruise, active}]
 var _rng := RandomNumberGenerator.new()
 var _lanes_built := false
 
+# Shared materials: all 10 NPC cars use these, not one copy per car.
+var _paint_materials: Array = []
+var _glass_material: StandardMaterial3D
+var _rubber_material: StandardMaterial3D
+var _lamp_front_material: StandardMaterial3D
+var _lamp_rear_material: StandardMaterial3D
+
 
 func _ready() -> void:
 	_rng.seed = 7731
+	_build_shared_materials()
 	_build_lanes()
 	_build_pool()
+
+
+func _build_shared_materials() -> void:
+	for colour in CAR_COLORS:
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = colour
+		paint.albedo_texture = TEX.car_panels()
+		paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		paint.roughness = 0.35
+		paint.metallic = 0.45
+		_paint_materials.append(paint)
+
+	_glass_material = StandardMaterial3D.new()
+	_glass_material.albedo_color = Color(0.42, 0.50, 0.62)
+	_glass_material.albedo_texture = TEX.car_glass()
+	_glass_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_glass_material.roughness = 0.2
+	_glass_material.metallic = 0.4
+
+	_rubber_material = StandardMaterial3D.new()
+	_rubber_material.albedo_color = Color(0.07, 0.07, 0.08)
+	_rubber_material.roughness = 0.9
+
+	_lamp_front_material = StandardMaterial3D.new()
+	_lamp_front_material.albedo_color = Color(1.0, 0.96, 0.80)
+	_lamp_front_material.emission_enabled = true
+	_lamp_front_material.emission = Color(1.0, 0.94, 0.75)
+	_lamp_front_material.emission_energy_multiplier = 1.4
+
+	_lamp_rear_material = StandardMaterial3D.new()
+	_lamp_rear_material.albedo_color = Color(0.55, 0.06, 0.05)
+	_lamp_rear_material.emission_enabled = true
+	_lamp_rear_material.emission = Color(1.0, 0.12, 0.08)
+	_lamp_rear_material.emission_energy_multiplier = 0.8
 
 
 ## Pre-compute segment lengths for every lane so sampling is cheap.
@@ -121,15 +163,11 @@ func _build_pool() -> void:
 
 
 ## Cheap shared-style NPC car: textured body, dark glass cabin, two wheel
-## blocks and lamp strips. About six small meshes, all from shared textures.
+## blocks and lamp strips. All cars share one set of materials, so they cost
+## far less memory and fewer material switches on a phone. Only the chassis
+## casts a shadow; the small parts skip the shadow pass.
 func _build_car_visual(body: CharacterBody3D, index: int) -> void:
-	var colour: Color = CAR_COLORS[index % CAR_COLORS.size()]
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = colour
-	paint.albedo_texture = TEX.car_panels()
-	paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	paint.roughness = 0.35
-	paint.metallic = 0.45
+	var paint: StandardMaterial3D = _paint_materials[index % _paint_materials.size()]
 
 	var chassis := MeshInstance3D.new()
 	var chassis_mesh := BoxMesh.new()
@@ -139,57 +177,42 @@ func _build_car_visual(body: CharacterBody3D, index: int) -> void:
 	chassis.position.y = 0.62
 	body.add_child(chassis)
 
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.42, 0.50, 0.62)
-	glass.albedo_texture = TEX.car_glass()
-	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	glass.roughness = 0.2
-	glass.metallic = 0.4
 	var cabin := MeshInstance3D.new()
 	var cabin_mesh := BoxMesh.new()
 	cabin_mesh.size = Vector3(1.55, 0.52, 1.95)
 	cabin.mesh = cabin_mesh
-	cabin.material_override = glass
+	cabin.material_override = _glass_material
+	cabin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cabin.position = Vector3(0.0, 1.18, 0.12)
 	body.add_child(cabin)
 
 	# Wheels as two dark axle blocks: cheap and readable from the chase camera.
-	var rubber := StandardMaterial3D.new()
-	rubber.albedo_color = Color(0.07, 0.07, 0.08)
-	rubber.roughness = 0.9
 	for z in [-1.32, 1.34]:
 		var axle := MeshInstance3D.new()
 		var axle_mesh := BoxMesh.new()
 		axle_mesh.size = Vector3(1.94, 0.62, 0.62)
 		axle.mesh = axle_mesh
-		axle.material_override = rubber
+		axle.material_override = _rubber_material
+		axle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		axle.position = Vector3(0.0, 0.32, z)
 		body.add_child(axle)
 
 	# Front lamps (white) and rear lamps (red) show which way the car faces.
-	var lamp_front := StandardMaterial3D.new()
-	lamp_front.albedo_color = Color(1.0, 0.96, 0.80)
-	lamp_front.emission_enabled = true
-	lamp_front.emission = Color(1.0, 0.94, 0.75)
-	lamp_front.emission_energy_multiplier = 1.4
 	var front := MeshInstance3D.new()
 	var front_mesh := BoxMesh.new()
 	front_mesh.size = Vector3(1.30, 0.12, 0.06)
 	front.mesh = front_mesh
-	front.material_override = lamp_front
+	front.material_override = _lamp_front_material
+	front.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	front.position = Vector3(0.0, 0.66, -2.11)
 	body.add_child(front)
 
-	var lamp_rear := StandardMaterial3D.new()
-	lamp_rear.albedo_color = Color(0.55, 0.06, 0.05)
-	lamp_rear.emission_enabled = true
-	lamp_rear.emission = Color(1.0, 0.12, 0.08)
-	lamp_rear.emission_energy_multiplier = 0.8
 	var rear := MeshInstance3D.new()
 	var rear_mesh := BoxMesh.new()
 	rear_mesh.size = Vector3(1.36, 0.12, 0.06)
 	rear.mesh = rear_mesh
-	rear.material_override = lamp_rear
+	rear.material_override = _lamp_rear_material
+	rear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rear.position = Vector3(0.0, 0.68, 2.11)
 	body.add_child(rear)
 

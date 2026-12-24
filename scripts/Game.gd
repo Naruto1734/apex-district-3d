@@ -18,18 +18,33 @@ var fill_light: DirectionalLight3D
 var day_night: Node
 var _sky_material: ShaderMaterial
 
+# Phone auto resolution: starts at the preset scale and steps down when the
+# frame rate drops, then steps back up when there is headroom again.
+var _preset_scale := 0.8
+var _min_scale := 0.52
+var _current_scale := 0.8
+var _adapt_timer := 0.0
+var _adapt_frames := 0
+var _adapt_cooldown := 0.0
+
 # Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
-# scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x,
-# far = camera view distance, fog = fog density, smoke = drift puffs.
+# scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x (desktop only,
+# phones always run MSAA off), far = camera view distance, fog = fog density,
+# smoke = drift puffs. Shadow ranges and smoke are trimmed for phone GPUs.
 const GRAPHICS_PRESETS := [
-	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 180.0, "fog": 0.0074, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
-	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.0, "far": 320.0, "fog": 0.0044, "smoke": 14, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 28.0},
-	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 120.0, "shadow_blur": 1.2, "far": 650.0, "fog": 0.0027, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
-	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 190.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 170.0, "fog": 0.0078, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 50.0, "shadow_blur": 2.2, "far": 280.0, "fog": 0.0050, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
+	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 100.0, "shadow_blur": 1.4, "far": 600.0, "fog": 0.0029, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 170.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
 ]
 
 
 func _ready() -> void:
+	if Settings.is_mobile():
+		# Cap the phone at 60 FPS, even on 90/120 Hz screens, to save battery
+		# and heat. A 1024 px shadow map is enough for the short phone shadows.
+		Engine.max_fps = 60
+		RenderingServer.directional_shadow_atlas_set_size(1024, false)
 	Settings.graphics_changed.connect(_apply_graphics)
 	_build_environment()
 
@@ -331,6 +346,44 @@ func on_pause_closed() -> void:
 		car.controls_enabled = true
 	if hud != null:
 		hud.set_driving_ui_visible(true)
+	#if phones drop resolution while paused, let them settle again after resume.
+	_adapt_timer = 0.0
+	_adapt_frames = 0
+
+
+## Phone frame-rate guard: lower the 3D resolution when the game cannot hold
+## about 50 FPS, and raise it again when the phone keeps up. Desktop is left
+## at the exact preset scale.
+func _process(delta: float) -> void:
+	if not Settings.is_mobile() or get_tree().paused:
+		return
+	_adapt_timer += delta
+	_adapt_frames += 1
+	_adapt_cooldown = maxf(_adapt_cooldown - delta, 0.0)
+	if _adapt_timer < 1.5:
+		return
+	var fps: float = float(_adapt_frames) / _adapt_timer
+	_adapt_timer = 0.0
+	_adapt_frames = 0
+	if _adapt_cooldown > 0.0:
+		return
+	var target := _current_scale
+	if fps < 50.0:
+		target = maxf(_min_scale, _current_scale - 0.08)
+		_adapt_cooldown = 2.5
+	elif fps > 59.0 and _current_scale < _preset_scale:
+		target = minf(_preset_scale, _current_scale + 0.04)
+		_adapt_cooldown = 4.0
+	if not is_equal_approx(target, _current_scale):
+		_current_scale = target
+		var viewport := get_viewport()
+		if viewport != null:
+			viewport.scaling_3d_scale = _current_scale
+
+
+## Actual 3D render scale now, including the phone frame-rate guard.
+func get_render_scale() -> float:
+	return _current_scale
 
 
 ## Reset the car from the HUD button, the Pause menu or the R key.
@@ -367,6 +420,12 @@ func apply_debug_info() -> void:
 func _apply_graphics() -> void:
 	var preset := clampi(int(Settings.graphics), 0, GRAPHICS_PRESETS.size() - 1)
 	var quality: Dictionary = GRAPHICS_PRESETS[preset]
+	_preset_scale = clampf(float(quality.scale), 0.3, 1.0)
+	_min_scale = maxf(0.45, _preset_scale * 0.65)
+	_current_scale = _preset_scale
+	_adapt_timer = 0.0
+	_adapt_frames = 0
+	_adapt_cooldown = 1.5
 	if sun != null:
 		if bool(quality.shadows):
 			sun.directional_shadow_max_distance = float(quality.shadow_distance)
@@ -384,12 +443,13 @@ func _apply_graphics() -> void:
 		day_night.set_base_ambient(float(quality.ambient))
 	var viewport := get_viewport()
 	if viewport != null:
-		viewport.scaling_3d_scale = float(quality.scale)
-		# Cap MSAA at 2x on phones: some mobile GL drivers fail on 4x MSAA
-		# and show a black screen, even though the desktop handles it.
+		viewport.scaling_3d_scale = _current_scale
+		# MSAA stays off on phones: it costs a lot of fill rate on mobile GPUs
+		# and some mobile GL drivers fail on 4x MSAA and show a black screen.
+		# The phone frame-rate guard changes the resolution instead.
 		var msaa: int = int(quality.msaa)
-		if OS.has_feature("mobile") and msaa > 1:
-			msaa = 1
+		if Settings.is_mobile():
+			msaa = 0
 		viewport.msaa_3d = msaa
 	if camera_rig != null and camera_rig.has_method("set_view_distance"):
 		camera_rig.set_view_distance(float(quality.far))

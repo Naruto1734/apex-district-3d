@@ -55,7 +55,8 @@ var _emission_textures: Dictionary = {}
 
 # Night-time switches: building window glow, street lamp heads and halos.
 var _night_building_mats: Array = []
-var _halos: Array = []
+var _facade_materials: Dictionary = {}
+var _halo_instance: MultiMeshInstance3D
 var _lamp_material: StandardMaterial3D
 var _pole_material: StandardMaterial3D
 var _halo_material: StandardMaterial3D
@@ -232,17 +233,18 @@ func _build_drift_park() -> void:
 	slab.material_override = slab_material
 
 	# Orange and yellow edge markers round the park, like the stunt arena.
+	# All markers of one colour are one MultiMesh, so 22 markers cost 2 draws.
 	var marker_colors: Array[Color] = [Color(1.0, 0.52, 0.12), Color(1.0, 0.82, 0.20)]
+	var marker_transforms: Array = [[], []]
 	var marker_index := 0
 	for x in range(-240, 161, 40):
 		for side in [-1.0, 1.0]:
-			var colour: Color = marker_colors[marker_index % 2]
-			var marker_mat := _material(colour, true, 0.55, 0.0, 0.65)
-			_visual_box(
-				Vector3(float(x), 0.75, DRIFT_PARK_CENTER.y + side * DRIFT_PARK_HALF.y),
-				Vector3(0.55, 1.5, 0.55), colour, true, marker_mat
+			marker_transforms[marker_index % 2].append(
+				Transform3D(Basis(), Vector3(float(x), 0.75, DRIFT_PARK_CENTER.y + side * DRIFT_PARK_HALF.y))
 			)
 			marker_index += 1
+	for c in marker_colors.size():
+		_build_marker_multimesh(marker_transforms[c], Vector3(0.55, 1.5, 0.55), marker_colors[c], "DriftParkMarkers%d" % c)
 
 	# Two painted rings and two straight lanes mark the drift course.
 	for radius in [72.0, 110.0]:
@@ -460,31 +462,102 @@ func _build_facade_textures() -> void:
 	_glass_facade_texture = _facade_textures["glass"]
 
 
-## Shared facade material: albedo texture plus a matching night emission map.
-func _facade_material(style: String, colour: Color, width: float, height: float, roughness: float, metallic: float) -> StandardMaterial3D:
-	var facade := _material(colour, false, roughness, metallic)
+## Shared facade material per style: albedo texture, night emission map and
+## vertex colours for the building tint. One material serves every building of
+## that style, and the UV repeat is baked into the batched mesh.
+func _shared_facade_material(style: String) -> StandardMaterial3D:
+	if _facade_materials.has(style):
+		return _facade_materials[style]
+	var facade := StandardMaterial3D.new()
+	facade.albedo_color = Color(1, 1, 1)
+	facade.vertex_color_use_as_albedo = true
 	facade.albedo_texture = _facade_textures[style]
-	if style == "glass":
-		facade.uv1_scale = Vector3(maxf(1.0, width / 6.0), maxf(1.0, height / 6.0), 1.0)
-	elif style == "storefront":
-		facade.uv1_scale = Vector3(maxf(1.0, width / 4.0), 1.0, 1.0)
-	else:
-		facade.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0), 1.0)
 	facade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	facade.roughness = 0.72 if style == "glass" else 0.85
+	facade.metallic = 0.22 if style == "glass" else 0.04
+	facade.metallic_specular = 0.35
 	# Night window glow: the emission map is all black in the day (energy 0).
-	# The energy stays low, so windows read as warm lit panes, not white walls.
 	facade.emission_enabled = true
 	facade.emission = Color(1.0, 0.74, 0.44)
 	facade.emission_texture = _emission_textures[style]
 	facade.emission_energy_multiplier = 0.0
 	var glow_energy := 0.80 if style == "storefront" else 0.50
 	_night_building_mats.append({"mat": facade, "energy": glow_energy})
+	_facade_materials[style] = facade
 	return facade
 
 
-## 72 city buildings in four shared facade styles. Windows, roofs and night
-## glow come from small shared textures. The right side stays open for the
-## stunt arena, and the avenues stay clear.
+## One SurfaceTool per material batch, created on first use.
+func _city_st(batches: Dictionary, key: String) -> SurfaceTool:
+	if not batches.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		batches[key] = st
+	return batches[key]
+
+
+## Add one box to a batched surface with baked UV repeat and vertex colour.
+func _batch_box(st: SurfaceTool, center: Vector3, size: Vector3, colour: Color, uv_scale: Vector2 = Vector2.ONE) -> void:
+	var h := size * 0.5
+	var x0 := center.x - h.x
+	var x1 := center.x + h.x
+	var y0 := center.y - h.y
+	var y1 := center.y + h.y
+	var z0 := center.z - h.z
+	var z1 := center.z + h.z
+	var su := uv_scale.x
+	var sv := uv_scale.y
+	var u00 := Vector2(0.0, 0.0)
+	var u10 := Vector2(su, 0.0)
+	var u11 := Vector2(su, sv)
+	var u01 := Vector2(0.0, sv)
+	# +X and -X faces.
+	_batch_quad(st, Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(1, 0, 0), center, colour, u00, u10, u11, u01)
+	_batch_quad(st, Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(-1, 0, 0), center, colour, u00, u10, u11, u01)
+	# +Z and -Z faces.
+	_batch_quad(st, Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(0, 0, 1), center, colour, u00, u10, u11, u01)
+	_batch_quad(st, Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3(0, 0, -1), center, colour, u00, u10, u11, u01)
+	# Top (+Y) and bottom (-Y) faces.
+	_batch_quad(st, Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3(0, 1, 0), center, colour, u00, u10, u11, u01)
+	_batch_quad(st, Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3(x0, y0, z0), Vector3(0, -1, 0), center, colour, u00, u10, u11, u01)
+
+
+func _batch_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, inside: Vector3, colour: Color, ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2) -> void:
+	_batch_tri(st, a, b, c, normal, inside, colour, ua, ub, uc)
+	_batch_tri(st, a, c, d, normal, inside, colour, ua, uc, ud)
+
+
+## One triangle wound away from `inside`, with explicit normal, colour and UVs.
+func _batch_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3, inside: Vector3, colour: Color, ua: Vector2, ub: Vector2, uc: Vector2) -> void:
+	var order := [a, b, c]
+	var uvs := [ua, ub, uc]
+	if (b - a).cross(c - a).dot((a + b + c) / 3.0 - inside) < 0.0:
+		order = [a, c, b]
+		uvs = [ua, uc, ub]
+	for i in 3:
+		st.set_color(colour)
+		st.set_normal(normal)
+		st.set_uv(uvs[i])
+		st.add_vertex(order[i])
+
+
+## Invisible box collider for a building drawn in a static batch.
+func _solid_collider(pos: Vector3, size: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	body.position = pos
+	add_child(body)
+	return body
+
+
+## 72 city buildings in four shared facade styles. All building bodies of one
+## style are merged into one mesh, roofs into one, small roof details into one
+## and neon trims into one. That turns hundreds of draw calls into a handful.
+## The right side stays open for the stunt arena, and the avenues stay clear.
 func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261213
@@ -507,7 +580,20 @@ func _build_city() -> void:
 	helipad_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	helipad_material.roughness = 0.85
 	helipad_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var ac_material := _material(Color(0.56, 0.57, 0.60), false, 0.7, 0.2)
+
+	# Shared materials for the merged roof, detail and neon batches.
+	var roof_material := StandardMaterial3D.new()
+	roof_material.albedo_color = Color(1, 1, 1)
+	roof_material.vertex_color_use_as_albedo = true
+	roof_material.albedo_texture = roof_texture
+	roof_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	roof_material.roughness = 0.85
+	roof_material.metallic = 0.05
+	var detail_material := _material(Color(1, 1, 1), false, 0.85, 0.05)
+	detail_material.vertex_color_use_as_albedo = true
+	var neon_material := StandardMaterial3D.new()
+	neon_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	neon_material.vertex_color_use_as_albedo = true
 
 	var slots: Array[Vector3] = []
 	# Left block, full length.
@@ -533,6 +619,7 @@ func _build_city() -> void:
 		slots.append(Vector3(x, 0.0, HIGHWAY_Z + 52.0))
 		slots.append(Vector3(x, 0.0, HIGHWAY_Z - 52.0))
 
+	var batches: Dictionary = {}
 	var trim_count := 0
 	var helipad_count := 0
 	for slot in slots:
@@ -542,8 +629,6 @@ func _build_city() -> void:
 		var height := rng.randf_range(8.0, 14.0) if highway_row else rng.randf_range(7.0, 30.0)
 		var colour: Color = palette[rng.randi_range(0, palette.size() - 1)]
 		colour = colour.lightened(rng.randf_range(0.0, 0.10))
-		var roughness := rng.randf_range(0.50, 0.92)
-		var metallic := rng.randf_range(0.0, 0.30)
 
 		# Pick one of the shared facade styles. Low highway blocks are shop
 		# fronts, tall towers are glass curtain walls, the rest mix brick and
@@ -566,40 +651,29 @@ func _build_city() -> void:
 		if style == "storefront":
 			# Ground floor shop front, apartments above.
 			var ground_h: float = minf(3.8, height)
-			var ground_mat := _facade_material("storefront", colour, width, ground_h, roughness, metallic)
-			_solid_box(slot + Vector3(0.0, ground_h * 0.5, 0.0), Vector3(width, ground_h, depth), colour, ground_mat)
+			var ground_pos := slot + Vector3(0.0, ground_h * 0.5, 0.0)
+			var ground_size := Vector3(width, ground_h, depth)
+			_batch_box(_city_st(batches, "storefront"), ground_pos, ground_size, colour, Vector2(maxf(1.0, width / 4.0), 1.0))
+			_solid_collider(ground_pos, ground_size)
 			var upper_h: float = height - ground_h
 			if upper_h > 0.5:
 				var upper_style: String = "brick" if rng.randf() < 0.5 else "concrete"
-				var upper_mat := _facade_material(upper_style, colour, width, upper_h, roughness, metallic)
-				_solid_box(slot + Vector3(0.0, ground_h + upper_h * 0.5, 0.0), Vector3(width, upper_h, depth), colour, upper_mat)
+				var upper_pos := slot + Vector3(0.0, ground_h + upper_h * 0.5, 0.0)
+				var upper_size := Vector3(width, upper_h, depth)
+				_batch_box(_city_st(batches, upper_style), upper_pos, upper_size, colour, Vector2(maxf(1.0, width / 5.0), maxf(1.0, upper_h / 5.0)))
+				_solid_collider(upper_pos, upper_size)
 		else:
-			var facade := _facade_material(style, colour, width, height, roughness, metallic)
-			_solid_box(slot + Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, depth), colour, facade)
+			var uv := Vector2(maxf(1.0, width / 6.0), maxf(1.0, height / 6.0)) if style == "glass" else Vector2(maxf(1.0, width / 5.0), maxf(1.0, height / 5.0))
+			var body_pos := slot + Vector3(0.0, height * 0.5, 0.0)
+			var body_size := Vector3(width, height, depth)
+			_batch_box(_city_st(batches, style), body_pos, body_size, colour, uv)
+			_solid_collider(body_pos, body_size)
 
 		# Roof details: parapet border, gravel cap, AC unit or helipad.
-		_visual_box(
-			slot + Vector3(0.0, height + 0.38, 0.0),
-			Vector3(width + 0.5, 0.55, depth + 0.5),
-			colour.darkened(0.12)
-		)
-		var roof_material := _material(colour.lightened(0.22), false, 0.85, 0.05)
-		roof_material.albedo_texture = roof_texture
-		roof_material.uv1_scale = Vector3(maxf(1.0, width / 5.0), maxf(1.0, depth / 5.0), 1.0)
-		roof_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		_visual_box(
-			slot + Vector3(0.0, height + 0.55, 0.0),
-			Vector3(width, 0.2, depth),
-			colour.lightened(0.22),
-			false,
-			roof_material
-		)
+		_batch_box(_city_st(batches, "detail"), slot + Vector3(0.0, height + 0.38, 0.0), Vector3(width + 0.5, 0.55, depth + 0.5), colour.darkened(0.12))
+		_batch_box(_city_st(batches, "roof"), slot + Vector3(0.0, height + 0.55, 0.0), Vector3(width, 0.2, depth), colour.lightened(0.22), Vector2(maxf(1.0, width / 5.0), maxf(1.0, depth / 5.0)))
 		# Small roof block, so the skyline is not a row of flat tops.
-		_visual_box(
-			slot + Vector3(width * 0.22, height + 1.9, -depth * 0.18),
-			Vector3(width * 0.34, 2.4, depth * 0.34),
-			colour.lightened(0.15)
-		)
+		_batch_box(_city_st(batches, "detail"), slot + Vector3(width * 0.22, height + 1.9, -depth * 0.18), Vector3(width * 0.34, 2.4, depth * 0.34), colour.lightened(0.15))
 		if style == "glass" and height > 21.0 and helipad_count % 2 == 0:
 			# Rooftop helipad on every other tall tower.
 			var helipad := MeshInstance3D.new()
@@ -607,6 +681,7 @@ func _build_city() -> void:
 			pad_mesh.size = Vector2(minf(width, depth) * 0.72, minf(width, depth) * 0.72)
 			helipad.mesh = pad_mesh
 			helipad.material_override = helipad_material
+			helipad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			helipad.position = slot + Vector3(-width * 0.08, height + 0.68, depth * 0.08)
 			helipad.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 			add_child(helipad)
@@ -617,24 +692,36 @@ func _build_city() -> void:
 			for unit in units:
 				var ux: float = rng.randf_range(-width * 0.30, width * 0.30)
 				var uz: float = rng.randf_range(-depth * 0.30, -depth * 0.08)
-				_visual_box(
-					slot + Vector3(ux, height + 1.10, uz),
-					Vector3(1.7, 0.9, 1.3),
-					Color(0.56, 0.57, 0.60),
-					false,
-					ac_material
-				)
+				_batch_box(_city_st(batches, "detail"), slot + Vector3(ux, height + 1.10, uz), Vector3(1.7, 0.9, 1.3), Color(0.56, 0.57, 0.60))
 		# Neon roof trim on every third block: a clear landmark and a colour pop.
 		if trim_count % 3 == 1 and not highway_row:
 			var neon: Color = neon_colors[rng.randi_range(0, neon_colors.size() - 1)]
-			_visual_box(
-				slot + Vector3(0.0, height + 2.9, 0.0),
-				Vector3(width * 1.02, 0.22, depth * 1.02),
-				neon,
-				true,
-				_material(neon, true, 0.5, 0.0, 1.0)
-			)
+			_batch_box(_city_st(batches, "neon"), slot + Vector3(0.0, height + 2.9, 0.0), Vector3(width * 1.02, 0.22, depth * 1.02), neon)
 		trim_count += 1
+
+	# Commit the batches: 4 facade meshes, roof, roof details and neon trim.
+	for key in batches.keys():
+		var st: SurfaceTool = batches[key]
+		var mesh := st.commit()
+		if mesh == null or mesh.get_surface_count() == 0:
+			continue
+		var instance := MeshInstance3D.new()
+		instance.name = "City_" + String(key)
+		instance.mesh = mesh
+		match String(key):
+			"glass", "concrete", "brick", "storefront":
+				instance.material_override = _shared_facade_material(String(key))
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			"roof":
+				instance.material_override = roof_material
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			"neon":
+				instance.material_override = neon_material
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_:
+				instance.material_override = detail_material
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)
 
 
 ## Open area for jumps and slides. Marked, but not walled, so it is easy to enter.
@@ -660,18 +747,23 @@ func _build_stunt_arena() -> void:
 			Color(0.72, 0.74, 0.78)
 		)
 
-	# Edge markers every few metres: easy to see, no colliders.
+	# Edge markers every few metres: easy to see, no colliders. Two MultiMeshes.
 	var marker_colors: Array[Color] = [
 		Color(1.0, 0.52, 0.12),
 		Color(1.0, 0.82, 0.20),
 	]
+	var marker_transforms: Array = [[], []]
 	var index := 0
 	for z in range(-34, 35, 8):
-		var colour: Color = marker_colors[index % marker_colors.size()]
-		var marker_mat := _material(colour, true, 0.55, 0.0, 0.65)
-		_visual_box(STUNT_CENTER + Vector3(-STUNT_HALF.x, 0.65, float(z)), Vector3(0.55, 1.3, 0.55), colour, true, marker_mat)
-		_visual_box(STUNT_CENTER + Vector3(STUNT_HALF.x, 0.65, float(z)), Vector3(0.55, 1.3, 0.55), colour, true, marker_mat)
+		marker_transforms[index % marker_colors.size()].append(
+			Transform3D(Basis(), STUNT_CENTER + Vector3(-STUNT_HALF.x, 0.65, float(z)))
+		)
+		marker_transforms[index % marker_colors.size()].append(
+			Transform3D(Basis(), STUNT_CENTER + Vector3(STUNT_HALF.x, 0.65, float(z)))
+		)
 		index += 1
+	for c in marker_colors.size():
+		_build_marker_multimesh(marker_transforms[c], Vector3(0.55, 1.3, 0.55), marker_colors[c], "StuntMarkers%d" % c)
 
 	# Ramps, laid along the Z axis so the player can hit them from the road.
 	_ramp(STUNT_CENTER + Vector3(-10.0, 0.0, -14.0), Vector3(9.0, 2.6, 14.0), -11.0, Color(0.78, 0.24, 0.05))
@@ -910,36 +1002,36 @@ func _build_street_details() -> void:
 
 
 func _build_crosswalks() -> void:
+	# All 70 zebra bars share one box mesh and one MultiMesh (one draw call).
+	var transforms: Array = []
 	# Right and left loop straights (road runs along Z).
 	for z in [-30.0, 30.0]:
-		_crosswalk(Vector2(LOOP_HX, z), true, ROAD_W)
-		_crosswalk(Vector2(-LOOP_HX, z), true, ROAD_W)
+		_collect_crosswalk(transforms, Vector2(LOOP_HX, z), true, ROAD_W)
+		_collect_crosswalk(transforms, Vector2(-LOOP_HX, z), true, ROAD_W)
 	# Top and bottom loop straights (road runs along X).
 	for x in [-20.0, 20.0]:
-		_crosswalk(Vector2(x, LOOP_HZ), false, ROAD_W)
-		_crosswalk(Vector2(x, -LOOP_HZ), false, ROAD_W)
+		_collect_crosswalk(transforms, Vector2(x, LOOP_HZ), false, ROAD_W)
+		_collect_crosswalk(transforms, Vector2(x, -LOOP_HZ), false, ROAD_W)
 	# Avenue mouths near the loop.
-	_crosswalk(Vector2(NORTH_AVE_X, -62.0), true, AVE_W)
-	_crosswalk(Vector2(SOUTH_AVE_X, 62.0), true, AVE_W)
-
-
-## Painted zebra bars across a road.
-func _crosswalk(center: Vector2, bars_along_x: bool, road_width: float) -> void:
+	_collect_crosswalk(transforms, Vector2(NORTH_AVE_X, -62.0), true, AVE_W)
+	_collect_crosswalk(transforms, Vector2(SOUTH_AVE_X, 62.0), true, AVE_W)
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
 	var paint := _material(Color(0.86, 0.86, 0.83), false, 0.68)
+	var instance := _multimesh_instance(box, transforms, paint)
+	if instance != null:
+		instance.name = "Crosswalks"
+
+
+## Append the painted zebra bars across one road as scaled box transforms.
+func _collect_crosswalk(transforms: Array, center: Vector2, bars_along_x: bool, road_width: float) -> void:
 	var bar_len: float = road_width * 0.82
 	for i in 7:
 		var offset := (float(i) - 3.0) * 1.15
-		var mesh := MeshInstance3D.new()
-		var box := BoxMesh.new()
 		if bars_along_x:
-			box.size = Vector3(bar_len, 0.02, 0.48)
-			mesh.position = Vector3(center.x, 0.105, center.y + offset)
+			transforms.append(Transform3D(Basis().scaled(Vector3(bar_len, 0.02, 0.48)), Vector3(center.x, 0.105, center.y + offset)))
 		else:
-			box.size = Vector3(0.48, 0.02, bar_len)
-			mesh.position = Vector3(center.x + offset, 0.105, center.y)
-		mesh.mesh = box
-		mesh.material_override = paint
-		add_child(mesh)
+			transforms.append(Transform3D(Basis().scaled(Vector3(0.48, 0.02, bar_len)), Vector3(center.x + offset, 0.105, center.y)))
 
 
 func _build_streetlights() -> void:
@@ -957,67 +1049,88 @@ func _build_streetlights() -> void:
 	_halo_material.no_depth_test = false
 	_halo_material.disable_receive_shadows = true
 
+	# Every street light is four MultiMeshes in total: poles, arms, lamp heads
+	# and night halos. That replaces about 200 small MeshInstance3D nodes.
+	var poles: Array = []
+	var arms: Array = []
+	var heads: Array = []
+	var halos: Array = []
 	var off := 8.35
 	# City loop: both sides of the right and left straights, and the top and
 	# bottom straights. yaw turns the arm toward the road.
 	for z in [-33.0, -11.0, 11.0, 33.0]:
-		_streetlight(Vector3(LOOP_HX + off, 0.14, z), PI)
-		_streetlight(Vector3(-(LOOP_HX + off), 0.14, z), 0.0)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(LOOP_HX + off, 0.14, z), PI)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(-(LOOP_HX + off), 0.14, z), 0.0)
 	for x in [-24.0, 0.0, 24.0]:
-		_streetlight(Vector3(x, 0.14, LOOP_HZ + off), PI * 0.5)
-		_streetlight(Vector3(x, 0.14, -(LOOP_HZ + off)), -PI * 0.5)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(x, 0.14, LOOP_HZ + off), PI * 0.5)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(x, 0.14, -(LOOP_HZ + off)), -PI * 0.5)
 	# Avenues.
 	for z in [-90.0, -160.0, -230.0, -300.0]:
-		_streetlight(Vector3(NORTH_AVE_X + off, 0.14, z), PI)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(NORTH_AVE_X + off, 0.14, z), PI)
 	for z in [90.0, 170.0, 250.0, 330.0, 420.0]:
-		_streetlight(Vector3(SOUTH_AVE_X - off, 0.14, z), 0.0)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(SOUTH_AVE_X - off, 0.14, z), 0.0)
 	# Highway: one row along the south side.
 	for x in range(-800, 801, 160):
-		_streetlight(Vector3(float(x), 0.14, HIGHWAY_Z + 15.2), PI * 0.5)
+		_collect_streetlight(poles, arms, heads, halos, Vector3(float(x), 0.14, HIGHWAY_Z + 15.2), PI * 0.5)
 
-
-## One street light: pole, arm, emissive lamp head and a soft halo that shows
-## only at night. No real-time light is added, so the presets stay fast.
-func _streetlight(pos: Vector3, yaw: float) -> void:
-	var base := Node3D.new()
-	base.position = pos
-	base.rotation.y = yaw
-
-	var pole := MeshInstance3D.new()
 	var pole_mesh := BoxMesh.new()
 	pole_mesh.size = Vector3(0.16, 6.4, 0.16)
-	pole.mesh = pole_mesh
-	pole.material_override = _pole_material
-	pole.position = Vector3(0.0, 3.2, 0.0)
-	base.add_child(pole)
-
-	var arm := MeshInstance3D.new()
+	var pole_instance := _multimesh_instance(pole_mesh, poles, _pole_material)
+	if pole_instance != null:
+		pole_instance.name = "StreetlightPoles"
 	var arm_mesh := BoxMesh.new()
 	arm_mesh.size = Vector3(1.9, 0.12, 0.14)
-	arm.mesh = arm_mesh
-	arm.material_override = _pole_material
-	arm.position = Vector3(0.95, 6.35, 0.0)
-	base.add_child(arm)
-
-	var head := MeshInstance3D.new()
+	var arm_instance := _multimesh_instance(arm_mesh, arms, _pole_material)
+	if arm_instance != null:
+		arm_instance.name = "StreetlightArms"
 	var head_mesh := BoxMesh.new()
 	head_mesh.size = Vector3(0.72, 0.12, 0.34)
-	head.mesh = head_mesh
-	head.material_override = _lamp_material
-	head.position = Vector3(1.82, 6.26, 0.0)
-	base.add_child(head)
-
-	var halo := MeshInstance3D.new()
+	var head_instance := _multimesh_instance(head_mesh, heads, _lamp_material)
+	if head_instance != null:
+		head_instance.name = "StreetlightHeads"
 	var halo_mesh := QuadMesh.new()
 	halo_mesh.size = Vector2(3.4, 3.4)
-	halo.mesh = halo_mesh
-	halo.material_override = _halo_material
-	halo.position = Vector3(1.82, 6.15, 0.0)
-	halo.visible = false
-	base.add_child(halo)
-	_halos.append(halo)
+	_halo_instance = _multimesh_instance(halo_mesh, halos, _halo_material)
+	if _halo_instance != null:
+		_halo_instance.name = "StreetlightHalos"
+		_halo_instance.visible = false
 
-	add_child(base)
+
+## Append the four transforms of one street light: pole, arm, lamp head, halo.
+func _collect_streetlight(poles: Array, arms: Array, heads: Array, halos: Array, pos: Vector3, yaw: float) -> void:
+	var base := Transform3D(Basis(Vector3.UP, yaw), pos)
+	poles.append(base * Transform3D(Basis(), Vector3(0.0, 3.2, 0.0)))
+	arms.append(base * Transform3D(Basis(), Vector3(0.95, 6.35, 0.0)))
+	heads.append(base * Transform3D(Basis(), Vector3(1.82, 6.26, 0.0)))
+	halos.append(base * Transform3D(Basis(), Vector3(1.82, 6.15, 0.0)))
+
+
+## One emissive marker MultiMesh (reuses the shared marker material style).
+func _build_marker_multimesh(transforms: Array, size: Vector3, colour: Color, node_name: String) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var material := _material(colour, true, 0.55, 0.0, 0.65)
+	var instance := _multimesh_instance(mesh, transforms, material)
+	if instance != null:
+		instance.name = node_name
+
+
+## Build one MultiMeshInstance3D from shared mesh, transforms and material.
+func _multimesh_instance(mesh: Mesh, transforms: Array, material: Material, cast_shadow: int = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) -> MultiMeshInstance3D:
+	if transforms.is_empty():
+		return null
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = mm
+	instance.material_override = material
+	instance.cast_shadow = cast_shadow
+	add_child(instance)
+	return instance
 
 
 # ------------------------------------------------------------ scenery -----
@@ -1150,6 +1263,8 @@ func _build_trees() -> void:
 	var crown_instance := MultiMeshInstance3D.new()
 	crown_instance.multimesh = crown_mm
 	crown_instance.material_override = crown_mat
+	# Small leaf crowns skip the shadow pass, which saves a lot of phone GPU.
+	crown_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(crown_instance)
 
 
@@ -1164,18 +1279,24 @@ func _build_backdrop() -> void:
 	hill_mesh.rings = 2
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99173
+	# All 20 hills share one mesh and one MultiMesh (one draw call).
+	var hill_mm := MultiMesh.new()
+	hill_mm.transform_format = MultiMesh.TRANSFORM_3D
+	hill_mm.mesh = hill_mesh
+	hill_mm.instance_count = 20
 	for i in 20:
 		var angle := TAU * float(i) / 20.0 + rng.randf_range(-0.09, 0.09)
 		var dist := rng.randf_range(1080.0, 1150.0)
 		var h := rng.randf_range(55.0, 130.0)
 		var w := rng.randf_range(160.0, 280.0)
-		var hill := MeshInstance3D.new()
-		hill.mesh = hill_mesh
-		hill.material_override = hill_mat
-		hill.position = Vector3(cos(angle) * dist, h * 0.5 - 2.0, sin(angle) * dist)
-		hill.scale = Vector3(w, h, w)
-		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(hill)
+		var basis := Basis().scaled(Vector3(w, h, w))
+		hill_mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(angle) * dist, h * 0.5 - 2.0, sin(angle) * dist)))
+	var hill_instance := MultiMeshInstance3D.new()
+	hill_instance.name = "BackdropHills"
+	hill_instance.multimesh = hill_mm
+	hill_instance.material_override = hill_mat
+	hill_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(hill_instance)
 
 
 ## Day-night hook (0 = day, 1 = night): window glow, lamp heads and halos.
@@ -1192,8 +1313,8 @@ func set_night(factor: float) -> void:
 		_lamp_material.emission_energy_multiplier = 0.05 + 1.9 * factor
 		_lamp_material.albedo_color = Color(0.72, 0.68, 0.55).lerp(Color(1.0, 0.92, 0.72), factor)
 	var show_halos: bool = factor > 0.12
-	for halo in _halos:
-		(halo as MeshInstance3D).visible = show_halos
+	if _halo_instance != null:
+		_halo_instance.visible = show_halos
 
 
 ## Every place a coin can appear: 27 spots in total.

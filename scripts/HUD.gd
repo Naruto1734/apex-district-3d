@@ -31,6 +31,8 @@ var _reset_button: Button
 var _debug_label: Label
 var _toast_time := 0.0
 var _top_buttons: Array = []
+var _last_speed := -1
+var _last_status := ""
 
 
 func _ready() -> void:
@@ -48,9 +50,18 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if game != null and game.car != null:
-		_speed_label.text = "%d km/h" % int(game.car.speed_kmh)
+		# Only rewrite a label when its text really changes. Text shaping every
+		# frame is costly on an older phone, and speed stays on the same number
+		# for many frames at a time.
+		var speed_now := int(game.car.speed_kmh)
+		if speed_now != _last_speed:
+			_last_speed = speed_now
+			_speed_label.text = "%d km/h" % speed_now
 		if _panel.visible == false:
-			_status_label.text = game.get_status_text()
+			var status_now: String = game.get_status_text()
+			if status_now != _last_status:
+				_last_status = status_now
+				_status_label.text = status_now
 
 	if _toast_time > 0.0:
 		_toast_time -= delta
@@ -59,8 +70,9 @@ func _process(delta: float) -> void:
 
 	if _debug_label.visible and game != null and game.car != null:
 		var pos: Vector3 = game.car.global_position
-		_debug_label.text = "DEBUG  %d FPS   X %.1f  Z %.1f   Y %.1f   NPC %d   TIME %s" % [
-			Engine.get_frames_per_second(), pos.x, pos.z, pos.y, game.get_active_npc_count(),
+		var render_scale: float = float(game.get_render_scale()) if game.has_method("get_render_scale") else 1.0
+		_debug_label.text = "DEBUG  %d FPS  SCALE %.2f   X %.1f  Z %.1f   Y %.1f   NPC %d   TIME %s" % [
+			Engine.get_frames_per_second(), render_scale, pos.x, pos.z, pos.y, game.get_active_npc_count(),
 			game.get_time_text() if game.has_method("get_time_text") else "--:--",
 		]
 
@@ -84,7 +96,7 @@ func _build_hud() -> void:
 	_left_box.add_child(_quest_label)
 
 	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 2.0", 18, Color(0.62, 0.76, 0.92))
+	_version_label = _make_label("ALPHA 2.1", 18, Color(0.62, 0.76, 0.92))
 	_left_box.add_child(_version_label)
 
 	# Hidden debug line for the Developer panel.
@@ -240,7 +252,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.0", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.1", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)

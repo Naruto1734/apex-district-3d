@@ -207,6 +207,7 @@ func _build_body() -> void:
 		glow.emission_energy_multiplier = 0.7
 		light.material_override = glow
 		light.position = Vector3(side * 0.62, 0.05, -2.08)
+		light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(light)
 		_front_lamp_mats.append(glow)
 		_front_lamps.append({"node": light, "side": side})
@@ -226,6 +227,7 @@ func _build_body() -> void:
 		lamp_mat.emission_energy_multiplier = 0.45
 		lamp.material_override = lamp_mat
 		lamp.position = Vector3(side * 0.62, 0.10, 2.12)
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(lamp)
 		_brake_materials.append(lamp_mat)
 		_rear_lamps.append({"node": lamp, "side": side})
@@ -240,6 +242,7 @@ func _build_body() -> void:
 	stripe_mat.metallic = 0.3
 	_stripe.material_override = stripe_mat
 	_stripe.position = Vector3(0.0, 0.44, 0.0)
+	_stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_stripe)
 
 	# Low lip spoiler on the trunk, shown only on cars that have one.
@@ -252,6 +255,7 @@ func _build_body() -> void:
 	spoiler_mat.roughness = 0.45
 	_spoiler.material_override = spoiler_mat
 	_spoiler.position = Vector3(0.0, 0.95, 1.9)
+	_spoiler.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_spoiler)
 
 
@@ -303,6 +307,7 @@ func _build_wheels() -> void:
 		wheel.mesh = cylinder
 		wheel.material_override = tyre
 		wheel.rotation.z = PI * 0.5  # lay the cylinder on its side
+		wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(wheel)
 
 		# Rim disc, slightly wider than the tyre so the spokes show on both sides.
@@ -315,6 +320,7 @@ func _build_wheels() -> void:
 		rim.mesh = rim_mesh
 		rim.material_override = _rim_material
 		rim.rotation.z = PI * 0.5
+		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(rim)
 
 		# Tyre smoke, rear wheels only.
@@ -362,6 +368,7 @@ func _build_wheels() -> void:
 func _make_decal_node() -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.material_override = _decal_material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visible = true
 	add_child(node)
 	return node
@@ -624,13 +631,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 ## Cast a short ray under each wheel. True if at least one wheel touches ground.
 func _probe_wheels(state: PhysicsDirectBodyState3D) -> bool:
 	var space := state.get_space_state()
-	var grounded := false
 	for wheel in _wheels:
 		var from: Vector3 = wheel.global_position
 		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 0.95, 1, [get_rid()])
+		# One wheel on the ground is enough, so stop at the first hit and save
+		# up to three raycasts every physics step on a phone.
 		if not space.intersect_ray(query).is_empty():
-			grounded = true
-	return grounded
+			return true
+	return false
 
 
 # --------------------------------------------------------------- per frame --
