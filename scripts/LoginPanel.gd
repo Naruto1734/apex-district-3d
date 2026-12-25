@@ -9,6 +9,7 @@ signal account_changed
 var game = null
 
 var _signed_in_user: String = ""
+var _suspend_save: bool = false
 
 const ACCOUNTS_PATH := "user://accounts.json"
 
@@ -21,14 +22,25 @@ var _accounts: Dictionary = {}
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 30
 	_load_accounts()
 	_build()
+	# Guest mode is the default: keep the login panel hidden until the player opens it.
+	if _panel != null:
+		_panel.visible = false
 	var cloud = get_node_or_null("/root/CloudSync")
 	if cloud != null:
 		cloud.auth_succeeded.connect(_on_cloud_auth_succeeded)
 		cloud.auth_failed.connect(_on_cloud_auth_failed)
 		cloud.sync_failed.connect(_on_cloud_sync_failed)
+	# Keep a signed-in local account's progress up to date.
+	var gs = get_node_or_null("/root/GameState")
+	if gs != null:
+		if gs.has_signal("cash_changed") and not gs.cash_changed.is_connected(_on_game_state_changed):
+			gs.cash_changed.connect(_on_game_state_changed)
+		if gs.has_signal("garage_changed") and not gs.garage_changed.is_connected(_on_game_state_changed):
+			gs.garage_changed.connect(_on_game_state_changed)
 
 
 func _build() -> void:
@@ -246,6 +258,7 @@ func _apply_progress_data(progress: Dictionary) -> void:
 	var cloud = get_node_or_null("/root/CloudSync")
 	if cloud != null:
 		cloud.suspend_push()
+	_suspend_save = true
 	GameState.cash = int(progress.get("cash", GameState.cash))
 	GameState.owned = progress.get("owned", GameState.owned).duplicate()
 	GameState.current_car = int(progress.get("current_car", GameState.current_car))
@@ -255,8 +268,21 @@ func _apply_progress_data(progress: Dictionary) -> void:
 	GameState.cash_changed.emit(GameState.cash)
 	GameState.garage_changed.emit()
 	GameState.save()
+	_suspend_save = false
 	if cloud != null:
 		cloud.resume_push()
+
+
+## Keep the signed-in local account's stored progress in step with the game.
+## Normal play saves to the shared guest files; this only copies the snapshot
+## into user://accounts.json so the next login restores the latest progress.
+func _on_game_state_changed(_value = null) -> void:
+	if _suspend_save or _signed_in_user == "" or GameState == null:
+		return
+	if not _accounts.has(_signed_in_user):
+		return
+	_accounts[_signed_in_user]["progress"] = _capture_progress()
+	_save_accounts()
 
 
 func _capture_progress() -> Dictionary:
@@ -281,6 +307,7 @@ func _apply_progress(user: String) -> void:
 	var cloud = get_node_or_null("/root/CloudSync")
 	if cloud != null:
 		cloud.suspend_push()
+	_suspend_save = true
 	GameState.cash = int(progress.get("cash", GameState.cash))
 	GameState.owned = progress.get("owned", GameState.owned).duplicate()
 	GameState.current_car = int(progress.get("current_car", GameState.current_car))
@@ -290,6 +317,7 @@ func _apply_progress(user: String) -> void:
 	GameState.cash_changed.emit(GameState.cash)
 	GameState.garage_changed.emit()
 	GameState.save()
+	_suspend_save = false
 	var cloud2 = get_node_or_null("/root/CloudSync")
 	if cloud2 != null:
 		cloud2.resume_push()
