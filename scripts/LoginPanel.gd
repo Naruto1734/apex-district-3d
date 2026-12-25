@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## Login page. Players can create a local account, log in, delete it or open the
-## download page. "Login with Google" opens the browser (cloud sync needs a
-## backend service to be wired up).
+## download page. "Login with Google" uses Firebase when configured
+## (see FIREBASE_SETUP.md); otherwise it opens the browser.
 
 signal login_success(account: String)
 
@@ -21,6 +21,11 @@ func _ready() -> void:
 	layer = 30
 	_load_accounts()
 	_build()
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null:
+		cloud.auth_succeeded.connect(_on_cloud_auth_succeeded)
+		cloud.auth_failed.connect(_on_cloud_auth_failed)
+		cloud.sync_failed.connect(_on_cloud_sync_failed)
 
 
 func _build() -> void:
@@ -130,6 +135,23 @@ func _on_login() -> void:
 	if String(_accounts[user].get("password", "")) != passw:
 		_status.text = "Wrong password."
 		return
+	# Try cloud sign-in first when Firebase is configured.
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null and cloud.is_configured():
+		_status.text = "Signing in to cloud..."
+		var cloud_ok: bool = await cloud.sign_in_email(user, passw)
+		if cloud_ok:
+			cloud.suspend_push()
+			var cloud_progress: Dictionary = await cloud.pull_progress()
+			if not cloud_progress.is_empty():
+				_apply_progress_data(cloud_progress)
+			cloud.resume_push()
+			_status.text = "Welcome back, %s." % user
+			await get_tree().create_timer(0.6).timeout
+			close()
+			login_success.emit(user)
+			return
+	# Fall back to the local account.
 	_apply_progress(user)
 	_status.text = "Welcome back, %s." % user
 	await get_tree().create_timer(0.6).timeout
@@ -148,6 +170,12 @@ func _on_create() -> void:
 		return
 	_accounts[user] = {"password": passw, "progress": _capture_progress()}
 	_save_accounts()
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null and cloud.is_configured():
+		_status.text = "Creating cloud account..."
+		var cloud_ok: bool = await cloud.sign_up_email(user, passw)
+		if cloud_ok:
+			await cloud.push_progress(_capture_progress())
 	_status.text = "Account created."
 	await get_tree().create_timer(0.6).timeout
 	close()
@@ -155,9 +183,13 @@ func _on_create() -> void:
 
 
 func _on_google() -> void:
-	# Cloud sync with Google needs a backend service. Open the browser for now.
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null and cloud.is_configured() and cloud.google_client_id != "":
+		_status.text = "Opening Google sign-in..."
+		cloud.sign_in_google()
+		return
 	OS.shell_open("https://accounts.google.com")
-	_status.text = "Google sign-in opens in the browser. Cloud sync is not wired yet."
+	_status.text = "Google sign-in opens in the browser. Configure Firebase to enable cloud sync."
 
 
 func _on_delete() -> void:
@@ -173,6 +205,48 @@ func _on_delete() -> void:
 func _on_download() -> void:
 	OS.shell_open("https://github.com")
 	_status.text = "Download page opened in the browser."
+
+
+func _on_cloud_auth_succeeded(user: String) -> void:
+	var cloud = get_node_or_null("/root/CloudSync")
+	_status.text = "Signed in. Loading progress..."
+	if cloud != null:
+		cloud.suspend_push()
+		var progress: Dictionary = await cloud.pull_progress()
+		if not progress.is_empty():
+			_apply_progress_data(progress)
+		cloud.resume_push()
+	_status.text = "Welcome, %s." % user
+	await get_tree().create_timer(0.6).timeout
+	close()
+	login_success.emit(user)
+
+
+func _on_cloud_auth_failed(message: String) -> void:
+	_status.text = message
+
+
+func _on_cloud_sync_failed(message: String) -> void:
+	_status.text = "Cloud sync failed: %s" % message
+
+
+func _apply_progress_data(progress: Dictionary) -> void:
+	if progress.is_empty() or GameState == null:
+		return
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null:
+		cloud.suspend_push()
+	GameState.cash = int(progress.get("cash", GameState.cash))
+	GameState.owned = progress.get("owned", GameState.owned).duplicate()
+	GameState.current_car = int(progress.get("current_car", GameState.current_car))
+	GameState.engine_level = int(progress.get("engine_level", GameState.engine_level))
+	GameState.tire_level = int(progress.get("tire_level", GameState.tire_level))
+	GameState.paint = int(progress.get("paint", GameState.paint))
+	GameState.cash_changed.emit(GameState.cash)
+	GameState.garage_changed.emit()
+	GameState.save()
+	if cloud != null:
+		cloud.resume_push()
 
 
 func _capture_progress() -> Dictionary:
@@ -194,6 +268,9 @@ func _apply_progress(user: String) -> void:
 		return
 	if GameState == null:
 		return
+	var cloud = get_node_or_null("/root/CloudSync")
+	if cloud != null:
+		cloud.suspend_push()
 	GameState.cash = int(progress.get("cash", GameState.cash))
 	GameState.owned = progress.get("owned", GameState.owned).duplicate()
 	GameState.current_car = int(progress.get("current_car", GameState.current_car))
@@ -203,6 +280,9 @@ func _apply_progress(user: String) -> void:
 	GameState.cash_changed.emit(GameState.cash)
 	GameState.garage_changed.emit()
 	GameState.save()
+	var cloud2 = get_node_or_null("/root/CloudSync")
+	if cloud2 != null:
+		cloud2.resume_push()
 
 
 func _load_accounts() -> void:

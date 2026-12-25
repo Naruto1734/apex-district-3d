@@ -19,6 +19,7 @@ Controls="*res://scripts/Controls.gd"
 GameState="*res://scripts/GameState.gd"
 Music="*res://scripts/Music.gd"
 Codes="*res://scripts/Codes.gd"
+CloudSync="*res://scripts/CloudSync.gd"
 
 [display]
 
