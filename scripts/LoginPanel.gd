@@ -4,8 +4,11 @@ extends CanvasLayer
 ## (see FIREBASE_SETUP.md); otherwise it opens the browser.
 
 signal login_success(account: String)
+signal account_changed
 
 var game = null
+
+var _signed_in_user: String = ""
 
 const ACCOUNTS_PATH := "user://accounts.json"
 
@@ -102,12 +105,6 @@ func _build() -> void:
 	delete_btn.pressed.connect(_on_delete)
 	column.add_child(delete_btn)
 
-	var download_btn := Button.new()
-	download_btn.text = "DOWNLOAD GAME"
-	download_btn.custom_minimum_size = Vector2(0, 52)
-	download_btn.pressed.connect(_on_download)
-	column.add_child(download_btn)
-
 	_status = Label.new()
 	_status.text = ""
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -132,7 +129,8 @@ func _on_login() -> void:
 	if not _accounts.has(user):
 		_status.text = "Account not found."
 		return
-	if String(_accounts[user].get("password", "")) != passw:
+	var entry: Dictionary = _accounts[user]
+	if not _verify_password(passw, entry):
 		_status.text = "Wrong password."
 		return
 	# Try cloud sign-in first when Firebase is configured.
@@ -149,6 +147,8 @@ func _on_login() -> void:
 			_status.text = "Welcome back, %s." % user
 			await get_tree().create_timer(0.6).timeout
 			close()
+			_signed_in_user = user
+			account_changed.emit()
 			login_success.emit(user)
 			return
 	# Fall back to the local account.
@@ -156,6 +156,8 @@ func _on_login() -> void:
 	_status.text = "Welcome back, %s." % user
 	await get_tree().create_timer(0.6).timeout
 	close()
+	_signed_in_user = user
+	account_changed.emit()
 	login_success.emit(user)
 
 
@@ -165,10 +167,17 @@ func _on_create() -> void:
 	if user == "" or passw == "":
 		_status.text = "Type email and password."
 		return
+	if passw.length() < 4:
+		_status.text = "Password must be at least 4 characters."
+		return
+	if user.length() < 3:
+		_status.text = "Username must be at least 3 characters."
+		return
 	if _accounts.has(user):
 		_status.text = "Account already exists."
 		return
-	_accounts[user] = {"password": passw, "progress": _capture_progress()}
+	var salt := _make_salt()
+	_accounts[user] = {"salt": salt, "password_hash": _hash_password(passw, salt), "progress": _capture_progress()}
 	_save_accounts()
 	var cloud = get_node_or_null("/root/CloudSync")
 	if cloud != null and cloud.is_configured():
@@ -179,6 +188,8 @@ func _on_create() -> void:
 	_status.text = "Account created."
 	await get_tree().create_timer(0.6).timeout
 	close()
+	_signed_in_user = user
+	account_changed.emit()
 	login_success.emit(user)
 
 
@@ -188,8 +199,7 @@ func _on_google() -> void:
 		_status.text = "Opening Google sign-in..."
 		cloud.sign_in_google()
 		return
-	OS.shell_open("https://accounts.google.com")
-	_status.text = "Google sign-in opens in the browser. Configure Firebase to enable cloud sync."
+	_status.text = "Google Sign-In not configured yet — use Guest Mode or local account."
 
 
 func _on_delete() -> void:
@@ -199,12 +209,10 @@ func _on_delete() -> void:
 		return
 	_accounts.erase(user)
 	_save_accounts()
+	if _signed_in_user == user:
+		_signed_in_user = ""
+		account_changed.emit()
 	_status.text = "Account deleted."
-
-
-func _on_download() -> void:
-	OS.shell_open("https://github.com")
-	_status.text = "Download page opened in the browser."
 
 
 func _on_cloud_auth_succeeded(user: String) -> void:
@@ -219,6 +227,8 @@ func _on_cloud_auth_succeeded(user: String) -> void:
 	_status.text = "Welcome, %s." % user
 	await get_tree().create_timer(0.6).timeout
 	close()
+	_signed_in_user = user
+	account_changed.emit()
 	login_success.emit(user)
 
 
@@ -283,6 +293,70 @@ func _apply_progress(user: String) -> void:
 	var cloud2 = get_node_or_null("/root/CloudSync")
 	if cloud2 != null:
 		cloud2.resume_push()
+
+
+
+func _on_logout() -> void:
+	_signed_in_user = ""
+	account_changed.emit()
+	_status.text = "Logged out. Guest Mode — Saved Locally."
+
+
+## Status line for the Settings -> Account section.
+func open_account() -> void:
+	open()
+
+
+func request_google() -> void:
+	_on_google()
+
+
+func delete_current() -> void:
+	if _signed_in_user == "":
+		_status.text = "Not signed in."
+		return
+	_email.text = _signed_in_user
+	_on_delete()
+
+
+func logout() -> void:
+	_on_logout()
+
+
+func account_status_text() -> String:
+	if _signed_in_user != "":
+		return "Signed in as %s" % _signed_in_user
+	return "Guest Mode — Saved Locally"
+
+
+func is_signed_in() -> bool:
+	return _signed_in_user != ""
+
+
+func _make_salt() -> String:
+	var bytes := Crypto.new().generate_random_bytes(16)
+	return bytes.hex_encode()
+
+
+func _hash_password(password: String, salt: String) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update((salt + password).to_utf8_buffer())
+	return ctx.finish().hex_encode()
+
+
+func _verify_password(password: String, entry: Dictionary) -> bool:
+	if entry.has("password_hash") and entry.has("salt"):
+		return _hash_password(password, String(entry.salt)) == String(entry.password_hash)
+	# Legacy plain-text entry: accept once, then upgrade to a salted hash.
+	if String(entry.get("password", "")) == password:
+		var salt := _make_salt()
+		entry["salt"] = salt
+		entry["password_hash"] = _hash_password(password, salt)
+		entry.erase("password")
+		_save_accounts()
+		return true
+	return false
 
 
 func _load_accounts() -> void:

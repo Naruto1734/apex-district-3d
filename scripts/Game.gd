@@ -23,6 +23,7 @@ var _sky_material: ShaderMaterial
 # Phone auto resolution: starts at the preset scale and steps down when the
 # frame rate drops, then steps back up when there is headroom again.
 var _preset_scale := 0.8
+var _ultra_high_rollback_timer := 0.0
 var _min_scale := 0.52
 var _current_scale := 0.8
 var _adapt_timer := 0.0
@@ -63,6 +64,7 @@ const GRAPHICS_PRESETS := [
 	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.2, "cascades": 2, "far": 1300.0, "fog": 0.0035, "lod": 1.5, "density": 0.60, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
 	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 110.0, "shadow_blur": 1.4, "cascades": 4, "far": 1700.0, "fog": 0.0020, "lod": 1.1, "density": 0.85, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
 	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 200.0, "shadow_blur": 1.0, "cascades": 4, "far": 2300.0, "fog": 0.0013, "lod": 0.8, "density": 1.0, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 320.0, "shadow_blur": 0.8, "cascades": 4, "far": 4000.0, "fog": 0.0008, "lod": 0.5, "density": 1.0, "smoke": 48, "beams": true, "fill": true, "ambient": 0.30, "beam_range": 60.0, "ultra_high": true},
 ]
 
 
@@ -94,12 +96,16 @@ func _ready() -> void:
 	_wire_race_checkpoints()
 	_wire_new_features()
 	_apply_graphics()
+	# Re-apply the full persisted graphics tier (pipeline, shaders, probe) on boot.
+	var _gm = get_node_or_null("/root/GraphicsManager")
+	if _gm != null and _gm.has_method("apply_tier"):
+		_gm.apply_tier(Settings.graphics)
 	apply_debug_info()
 	set_rain(Settings.rain_enabled)
-	# Open on the login page first, then the lobby.
+	# Start in the lobby (guest mode by default). Login is optional via Settings.
 	get_tree().paused = true
-	if login_panel != null:
-		login_panel.open()
+	if lobby != null:
+		lobby.open()
 
 
 func _build_environment() -> void:
@@ -528,6 +534,25 @@ func get_mode_time_left() -> float:
 func _process(delta: float) -> void:
 	if _mode_running and not get_tree().paused:
 		_tick_mode(delta)
+	# Ultra High: subtle velocity-mapped FOV at high speed.
+	if Settings.graphics == 4 and camera_rig != null and camera_rig.has_method("set_speed_fov") and car != null:
+		camera_rig.set_speed_fov(float(car.speed_kmh))
+	# Auto-rollback Ultra High on sustained low FPS / throttling.
+	if Settings.graphics == 4 and not get_tree().paused:
+		var fps_now := Engine.get_frames_per_second()
+		if fps_now > 0.0 and fps_now < 30.0:
+			_ultra_high_rollback_timer += delta
+		else:
+			_ultra_high_rollback_timer = 0.0
+		if _ultra_high_rollback_timer >= 5.0:
+			_ultra_high_rollback_timer = 0.0
+			Settings.set_graphics(2)
+			var gm := get_node_or_null("/root/GraphicsManager")
+			if gm != null and gm.has_method("apply_tier"):
+				gm.apply_tier(2)
+			_apply_graphics()
+			if hud != null:
+				hud.show_toast("Rolled back to HIGH due to performance")
 	if not Settings.is_mobile() or get_tree().paused:
 		return
 	_adapt_timer += delta
@@ -618,6 +643,10 @@ func _apply_graphics() -> void:
 		environment.fog_enabled = true
 		environment.fog_density = maxf(float(quality.fog), 0.012) if _rain else float(quality.fog)
 		environment.adjustment_enabled = bool(quality.fill)
+		var ultra_high := bool(quality.get("ultra_high", false))
+		# Ultra High only: volumetric horizon fog + SSR where supported.
+		environment.volumetric_fog_enabled = ultra_high
+		environment.ssr_enabled = ultra_high
 	if day_night != null:
 		day_night.set_shadow_allowed(bool(quality.shadows))
 		day_night.set_base_ambient(float(quality.ambient))

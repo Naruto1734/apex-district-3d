@@ -8,7 +8,7 @@ signal music_changed
 signal graphics_changed
 
 const SAVE_PATH := "user://settings.json"
-const GRAPHICS_NAMES := ["LOW", "MID", "HIGH", "ULTRA"]
+const GRAPHICS_NAMES := ["LOW", "MID", "HIGH", "ULTRA", "ULTRA HIGH"]
 const MODE_NAMES := ["FREE ROAM", "SPEED RUN", "DRIFT ATTACK", "RACE"]
 const MODE_NOTES := [
 	"Drive anywhere. Coins, quests, speed traps, drift zone, traffic and garage.",
@@ -32,6 +32,7 @@ var radio_station := 1     # 0 = OFF, 1..3 = FM stations
 var radio_volume := 0.5    # 0..1
 var claimed_codes: Array = []
 var developer_unlocked := false
+var dev_unlock_ultra_high := false
 var debug_info := false
 var tune_version := 0
 var game_mode := 0       # 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack, 3 = Race
@@ -102,9 +103,14 @@ func set_music_volume(value: float) -> void:
 
 
 func set_graphics(preset: int) -> void:
-	graphics = clampi(preset, 0, 3)
+	graphics = clampi(preset, 0, 4)
 	save()
 	graphics_changed.emit()
+
+
+func set_dev_unlock_ultra_high(on: bool) -> void:
+	dev_unlock_ultra_high = on
+	save()
 
 
 func set_day_speed_index(index: int) -> void:
@@ -182,6 +188,7 @@ func save() -> void:
 		"radio_volume": radio_volume,
 		"claimed_codes": claimed_codes,
 		"developer_unlocked": developer_unlocked,
+		"dev_unlock_ultra_high": dev_unlock_ultra_high,
 		"debug_info": debug_info,
 		"tune_version": tune_version,
 		"game_mode": game_mode,
@@ -210,13 +217,14 @@ func _load() -> void:
 
 	music_enabled = bool(parsed.get("music_enabled", true))
 	music_volume = clampf(float(parsed.get("music_volume", 0.45)), 0.0, 1.0)
-	graphics = clampi(int(parsed.get("graphics", 1)), 0, 3)
+	graphics = clampi(int(parsed.get("graphics", 1)), 0, 4)
 	day_speed_index = posmod(int(parsed.get("day_speed_index", 2)), DAY_SPEED_VALUES.size())
 	camera_mode = clampi(int(parsed.get("camera_mode", 0)), 0, 3)
 	radio_enabled = bool(parsed.get("radio_enabled", true))
 	radio_station = clampi(int(parsed.get("radio_station", 1)), 0, 3)
 	radio_volume = clampf(float(parsed.get("radio_volume", 0.5)), 0.0, 1.0)
 	developer_unlocked = bool(parsed.get("developer_unlocked", false))
+	dev_unlock_ultra_high = bool(parsed.get("dev_unlock_ultra_high", false))
 	debug_info = bool(parsed.get("debug_info", false))
 	tune_version = int(parsed.get("tune_version", 0))
 	game_mode = clampi(int(parsed.get("game_mode", 0)), 0, MODE_NAMES.size() - 1)

@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Apex District 3D"
 config/description="Small test arena: one car, one loop, two challenges, one garage."
-run/main_scene="res://scenes/Main.tscn"
+run/main_scene="res://scenes/ui/lobby.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon/ios_icon_1024.png"
 boot_splash/show_image=false
@@ -20,6 +20,7 @@ GameState="*res://scripts/GameState.gd"
 Music="*res://scripts/Music.gd"
 Codes="*res://scripts/Codes.gd"
 CloudSync="*res://scripts/CloudSync.gd"
+GraphicsManager="*res://scripts/GraphicsManager.gd"
 
 [display]
 

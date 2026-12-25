@@ -21,6 +21,7 @@ var _anchors_ready := false
 var _initialized := false
 var _look_point := Vector3.ZERO
 var _fov := 70.0
+var _base_fov := 70.0
 var _roll := 0.0
 var _clear_from := Vector3.ZERO
 
@@ -40,6 +41,13 @@ func _ready() -> void:
 func set_view_distance(far_distance: float) -> void:
 	if camera != null:
 		camera.far = clampf(far_distance, 120.0, 2500.0)
+
+## Ultra High: subtle velocity-mapped FOV at high speed.
+func set_speed_fov(speed_kmh: float) -> void:
+	if camera == null:
+		return
+	var target_fov := _base_fov + clampf((speed_kmh - 80.0) * 0.08, 0.0, 8.0)
+	camera.fov = lerpf(camera.fov, target_fov, 0.05)
 
 
 func mode_name() -> String:

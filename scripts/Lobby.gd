@@ -31,6 +31,9 @@ var _radio_slider: HSlider
 var _radio_label: Label
 var _graphics_buttons: Array = []
 var _graphics_label: Label
+var _account_status: Label
+var _acct_delete_btn: Button
+var _acct_logout_btn: Button
 
 
 func _ready() -> void:
@@ -268,6 +271,34 @@ func _build_options_panel() -> void:
 	_graphics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_graphics_label)
 
+	# Account.
+	column.add_child(_make_label("ACCOUNT", 18, Color(0.7, 0.7, 0.75)))
+	_account_status = _make_label("Guest Mode — Saved Locally", 17, Color(0.72, 0.82, 0.92))
+	_account_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_account_status)
+	var account_row := HBoxContainer.new()
+	account_row.add_theme_constant_override("separation", 10)
+	column.add_child(account_row)
+	for entry in [["LOG IN", _on_account_login], ["CREATE ACCOUNT", _on_account_create], ["LOGIN WITH GOOGLE", _on_account_google]]:
+		var b := Button.new()
+		b.text = String(entry[0])
+		b.custom_minimum_size = Vector2(0, 50)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(entry[1])
+		account_row.add_child(b)
+	_acct_delete_btn = Button.new()
+	_acct_delete_btn.text = "DELETE ACCOUNT"
+	_acct_delete_btn.custom_minimum_size = Vector2(0, 50)
+	_acct_delete_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acct_delete_btn.pressed.connect(_on_account_delete)
+	column.add_child(_acct_delete_btn)
+	_acct_logout_btn = Button.new()
+	_acct_logout_btn.text = "LOG OUT"
+	_acct_logout_btn.custom_minimum_size = Vector2(0, 50)
+	_acct_logout_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acct_logout_btn.pressed.connect(_on_account_logout)
+	column.add_child(_acct_logout_btn)
+
 	column.add_child(_make_label("Player codes and the Developer panel are in the Pause menu.", 16, Color(0.62, 0.66, 0.74)))
 	column.add_child(_spacer(4))
 	column.add_child(_make_button("BACK", _show_main))
@@ -327,12 +358,13 @@ func _refresh_options() -> void:
 	_radio_slider.set_value_no_signal(Settings.radio_volume * 100.0)
 	_radio_label.text = "Radio volume  %d%%" % int(Settings.radio_volume * 100.0)
 
-	var names := ["Low", "Mid", "High", "Ultra"]
+	var names := ["Low", "Mid", "High", "Ultra", "Ultra High"]
 	var notes := [
 		"0.65 render scale, no shadows, 900 m view, thin traffic, 2 NPC cars.",
 		"0.80 render scale, soft 60 m shadows, 1300 m view, 4 NPC cars.",
 		"Full render scale, 110 m cascaded shadows, 1700 m view, 7 NPC cars.",
 		"Full render scale, 200 m cascaded shadows, 2300 m view, 10 NPC cars.",
+		"Max settings: volumetric fog, SSR, denser props, 4000 m view. Flagship only.",
 	]
 	var current := clampi(int(Settings.graphics), 0, names.size() - 1)
 	for index in _graphics_buttons.size():
@@ -345,7 +377,29 @@ func _refresh_options() -> void:
 		text += "  MSAA 2x."
 	elif current == 3:
 		text += "  MSAA 4x."
+	elif current == 4:
+		text += "  Ultra High."
+	var gm := get_node_or_null("/root/GraphicsManager")
+	if gm != null and current == 4 and gm.has_method("ultra_high_lock_reason"):
+		var reason := String(gm.ultra_high_lock_reason())
+		if reason != "":
+			text += "  " + reason
 	_graphics_label.text = text
+
+	# Account status.
+	if _account_status != null:
+		var lp = _login_panel()
+		if lp != null and lp.has_method("account_status_text"):
+			_account_status.text = String(lp.account_status_text())
+		else:
+			_account_status.text = "Guest Mode — Saved Locally"
+	if _acct_delete_btn != null:
+		var lp2 = _login_panel()
+		var signed := false
+		if lp2 != null and lp2.has_method("is_signed_in"):
+			signed = bool(lp2.is_signed_in())
+		_acct_delete_btn.visible = signed
+		_acct_logout_btn.visible = signed
 
 
 func _refresh_modes() -> void:
@@ -388,11 +442,75 @@ func _on_radio_volume_changed(value: float) -> void:
 
 
 func _on_graphics_pressed(index: int) -> void:
+	if index == 4:
+		var gm := get_node_or_null("/root/GraphicsManager")
+		if gm != null and gm.has_method("request_ultra_high_confirmation"):
+			var confirmed: bool = await gm.request_ultra_high_confirmation()
+			if not confirmed:
+				_refresh_options()
+				return
+			var bypass := false
+			if gm.has_method("is_hardware_capable"):
+				bypass = bool(gm.is_hardware_capable()) or bool(gm.dev_unlock_ultra_high) or bool(gm.DEV_UNLOCK_ULTRA_HIGH)
+			if gm.has_method("apply_tier"):
+				var ok: bool = bool(gm.apply_tier(4, bypass))
+				if not ok:
+					_refresh_options()
+					return
+		Settings.set_graphics(4)
+		_refresh_options()
+		return
 	Settings.set_graphics(index)
+	if index < 4:
+		var gm2 := get_node_or_null("/root/GraphicsManager")
+		if gm2 != null and gm2.has_method("apply_tier"):
+			gm2.apply_tier(index)
 	_refresh_options()
 
 
 # ----------------------------------------------------------------- helpers ---
+
+func _login_panel() -> Node:
+	if game != null and game.get("login_panel") != null:
+		return game.login_panel
+	return get_node_or_null("/root/LoginPanel")
+
+
+func _on_account_login() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("open_account"):
+		lp.open_account()
+		if lp.has_signal("account_changed") and not lp.account_changed.is_connected(_refresh_options):
+			lp.account_changed.connect(_refresh_options)
+	_refresh_options()
+
+
+func _on_account_create() -> void:
+	_on_account_login()
+
+
+func _on_account_google() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("request_google"):
+		lp.request_google()
+		if lp.has_signal("account_changed") and not lp.account_changed.is_connected(_refresh_options):
+			lp.account_changed.connect(_refresh_options)
+	_refresh_options()
+
+
+func _on_account_logout() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("logout"):
+		lp.logout()
+	_refresh_options()
+
+
+func _on_account_delete() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("delete_current"):
+		lp.delete_current()
+	_refresh_options()
+
 
 func _make_label(text: String, font_size: int, colour: Color) -> Label:
 	var label := Label.new()

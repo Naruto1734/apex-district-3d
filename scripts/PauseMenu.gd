@@ -27,8 +27,12 @@ var _dev_open_button: Button
 var _dev_state_label: Label
 var _dev_panel_feedback: Label
 var _debug_button: Button
+var _ultra_high_unlock_button: Button
 var _cycle_button: Button
 var _day_label: Label
+var _account_status: Label
+var _acct_delete_btn: Button
+var _acct_logout_btn: Button
 
 var _graphics_buttons: Array = []
 
@@ -222,10 +226,9 @@ func _build_options_panel() -> void:
 	var graphics_row := HBoxContainer.new()
 	graphics_row.add_theme_constant_override("separation", 10)
 	column.add_child(graphics_row)
-	var presets := ["LOW", "MID", "HIGH", "ULTRA"]
-	for index in presets.size():
+	for index in Settings.GRAPHICS_NAMES.size():
 		var button := Button.new()
-		button.text = presets[index]
+		button.text = String(Settings.GRAPHICS_NAMES[index])
 		button.custom_minimum_size = Vector2(0, 50)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 20)
@@ -235,6 +238,37 @@ func _build_options_panel() -> void:
 	_graphics_label = _make_label("", 17, Color(0.72, 0.82, 0.92))
 	_graphics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_graphics_label)
+
+	# Account.
+	column.add_child(_make_label("ACCOUNT", 18, Color(0.7, 0.7, 0.75)))
+	_account_status = _make_label("Guest Mode — Saved Locally", 18, Color(0.72, 0.82, 0.92))
+	_account_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_account_status)
+	var account_row := HBoxContainer.new()
+	account_row.add_theme_constant_override("separation", 10)
+	column.add_child(account_row)
+	var btn_login := Button.new()
+	btn_login.text = "LOG IN"
+	btn_login.custom_minimum_size = Vector2(0, 50)
+	btn_login.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_login.pressed.connect(_on_account_login)
+	account_row.add_child(btn_login)
+	var btn_create := Button.new()
+	btn_create.text = "CREATE ACCOUNT"
+	btn_create.custom_minimum_size = Vector2(0, 50)
+	btn_create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_create.pressed.connect(_on_account_create)
+	account_row.add_child(btn_create)
+	var btn_google := Button.new()
+	btn_google.text = "LOGIN WITH GOOGLE"
+	btn_google.custom_minimum_size = Vector2(0, 50)
+	btn_google.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_google.pressed.connect(_on_account_google)
+	account_row.add_child(btn_google)
+	_acct_delete_btn = _make_button("DELETE ACCOUNT", _on_account_delete)
+	column.add_child(_acct_delete_btn)
+	_acct_logout_btn = _make_button("LOG OUT", _on_account_logout)
+	column.add_child(_acct_logout_btn)
 
 	# Weather.
 	column.add_child(_make_label("WEATHER", 18, Color(0.7, 0.7, 0.75)))
@@ -322,6 +356,9 @@ func _build_developer_panel() -> void:
 	_debug_button = _make_button("DEBUG INFO: OFF", _on_dev_debug)
 	column.add_child(_debug_button)
 
+	_ultra_high_unlock_button = _make_button("DEV UNLOCK ULTRA HIGH: OFF", _on_dev_ultra_high_unlock)
+	column.add_child(_ultra_high_unlock_button)
+
 	# Day-night test tools.
 	column.add_child(_make_label("DAY / NIGHT", 18, Color(0.7, 0.7, 0.75)))
 	var day_row := HBoxContainer.new()
@@ -380,23 +417,51 @@ func _refresh_options() -> void:
 	_radio_slider.set_value_no_signal(Settings.radio_volume * 100.0)
 	_radio_label.text = "Radio volume  %d%%" % int(Settings.radio_volume * 100.0)
 
-	var names := ["Low", "Mid", "High", "Ultra"]
+	var names := ["Low", "Mid", "High", "Ultra", "Ultra High"]
 	var notes := [
 		"0.65 render scale, no shadows, 900 m view, thin traffic, 2 NPC cars.",
 		"0.80 render scale, soft 60 m shadows, 1300 m view, 4 NPC cars.",
 		"Full render scale, 110 m cascaded shadows, 1700 m view, 7 NPC cars.",
 		"Full render scale, 200 m cascaded shadows, 2300 m view, 10 NPC cars.",
+		"Max settings: volumetric fog, SSR, denser props, 4000 m view. Flagship only.",
 	]
+	# Disable the Ultra High button when the hardware gate locks it.
+	var gm := get_node_or_null("/root/GraphicsManager")
+	var locked := false
+	var reason := ""
+	if gm != null and gm.has_method("ultra_high_lock_reason"):
+		reason = String(gm.ultra_high_lock_reason())
+		locked = reason != ""
 	for index in _graphics_buttons.size():
 		var button: Button = _graphics_buttons[index]
+		button.disabled = (index == 4 and locked)
 		button.text = names[index].to_upper() if index == Settings.graphics else names[index]
 	_graphics_label.text = "Now: %s.  %s" % [names[Settings.graphics], notes[Settings.graphics]]
+
+	# Account status.
+	if _account_status != null:
+		var lp = _login_panel()
+		if lp != null and lp.has_method("account_status_text"):
+			_account_status.text = String(lp.account_status_text())
+		else:
+			_account_status.text = "Guest Mode — Saved Locally"
+	if _acct_delete_btn != null:
+		var lp2 = _login_panel()
+		var signed := false
+		if lp2 != null and lp2.has_method("is_signed_in"):
+			signed = bool(lp2.is_signed_in())
+		_acct_delete_btn.visible = signed
+		_acct_logout_btn.visible = signed
 	if Settings.is_mobile():
 		_graphics_label.text += "  Phone mode: MSAA off, resolution adjusts to hold 60 FPS."
 	elif Settings.graphics == 2:
 		_graphics_label.text += "  MSAA 2x."
 	elif Settings.graphics == 3:
 		_graphics_label.text += "  MSAA 4x."
+	elif Settings.graphics == 4:
+		_graphics_label.text += "  Ultra High."
+	if Settings.graphics == 4 and reason != "":
+		_graphics_label.text += "  " + reason
 
 	_dev_open_button.visible = Settings.developer_unlocked
 	_dev_input.editable = not Settings.developer_unlocked
@@ -412,6 +477,11 @@ func _refresh_developer() -> void:
 		GameState.engine_level, GameState.tire_level,
 	]
 	_debug_button.text = "DEBUG INFO: ON" if Settings.debug_info else "DEBUG INFO: OFF"
+	var gm := get_node_or_null("/root/GraphicsManager")
+	var unlocked := Settings.dev_unlock_ultra_high
+	if gm != null:
+		unlocked = unlocked or bool(gm.dev_unlock_ultra_high) or bool(gm.DEV_UNLOCK_ULTRA_HIGH)
+	_ultra_high_unlock_button.text = "DEV UNLOCK ULTRA HIGH: ON" if unlocked else "DEV UNLOCK ULTRA HIGH: OFF"
 	_cycle_button.text = "DAY CYCLE: %s" % Settings.day_speed_name()
 	var clock := "--:--"
 	if game != null and game.has_method("get_time_text"):
@@ -467,7 +537,28 @@ func _on_rain_toggled(on: bool) -> void:
 
 
 func _on_graphics_pressed(index: int) -> void:
+	if index == 4:
+		var gm := get_node_or_null("/root/GraphicsManager")
+		if gm != null and gm.has_method("request_ultra_high_confirmation"):
+			var confirmed: bool = await gm.request_ultra_high_confirmation()
+			if not confirmed:
+				_refresh_options()
+				return
+			var bypass := false
+			if gm.has_method("is_hardware_capable"):
+				bypass = bool(gm.is_hardware_capable()) or bool(gm.dev_unlock_ultra_high) or bool(gm.DEV_UNLOCK_ULTRA_HIGH)
+			if gm.has_method("apply_tier"):
+				var ok: bool = bool(gm.apply_tier(4, bypass))
+				if not ok:
+					_refresh_options()
+					return
+		Settings.set_graphics(4)
+		_refresh_options()
+		return
 	Settings.set_graphics(index)
+	var gm2 := get_node_or_null("/root/GraphicsManager")
+	if gm2 != null and gm2.has_method("apply_tier"):
+		gm2.apply_tier(index)
 	_refresh_options()
 
 
@@ -528,6 +619,19 @@ func _on_dev_debug() -> void:
 	_refresh_developer()
 
 
+func _on_dev_ultra_high_unlock() -> void:
+	var gm := get_node_or_null("/root/GraphicsManager")
+	var current := Settings.dev_unlock_ultra_high
+	if gm != null:
+		current = current or bool(gm.dev_unlock_ultra_high)
+	var new_value := not current
+	Settings.set_dev_unlock_ultra_high(new_value)
+	if gm != null and gm.has_method("set_dev_unlock_ultra_high"):
+		gm.set_dev_unlock_ultra_high(new_value)
+	_refresh_developer()
+	_dev_panel_feedback.text = "Ultra High gate: %s." % ("unlocked" if new_value else "locked")
+
+
 func _on_dev_day(hours: float) -> void:
 	if game != null and game.has_method("set_time_of_day"):
 		game.set_time_of_day(hours)
@@ -546,6 +650,48 @@ func _on_dev_rain() -> void:
 		game.set_rain(not Settings.rain_enabled)
 	_refresh_developer()
 	_dev_panel_feedback.text = "Rain: %s" % ("ON" if Settings.rain_enabled else "OFF")
+
+
+func _login_panel() -> Node:
+	if game != null and game.get("login_panel") != null:
+		return game.login_panel
+	return get_node_or_null("/root/LoginPanel")
+
+
+func _on_account_login() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("open_account"):
+		lp.open_account()
+		if not lp.account_changed.is_connected(_refresh_options):
+			lp.account_changed.connect(_refresh_options)
+	_refresh_options()
+
+
+func _on_account_create() -> void:
+	_on_account_login()
+
+
+func _on_account_google() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("request_google"):
+		lp.request_google()
+		if not lp.account_changed.is_connected(_refresh_options):
+			lp.account_changed.connect(_refresh_options)
+	_refresh_options()
+
+
+func _on_account_logout() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("logout"):
+		lp.logout()
+	_refresh_options()
+
+
+func _on_account_delete() -> void:
+	var lp = _login_panel()
+	if lp != null and lp.has_method("delete_current"):
+		lp.delete_current()
+	_refresh_options()
 
 
 func _on_dev_reset_save() -> void:
