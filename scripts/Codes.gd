@@ -11,6 +11,7 @@ const PLAYER_CODES := {
 	"DRIFTKING": {"cash": 5000, "text": "+$5,000"},
 	"GOLDENRUN": {"cash": 1000, "text": "+$1,000"},
 	"TUNER10": {"cash": 10000, "text": "+$10,000"},
+	"GIFTFORGAURAV": {"cash": 25000, "text": "+$25,000"},
 }
 
 

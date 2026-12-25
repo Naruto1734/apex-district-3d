@@ -12,6 +12,7 @@ var traffic: Node3D
 var radio: Node
 var pause_menu = null
 var lobby = null
+var login_panel = null
 
 var environment: Environment
 var sun: DirectionalLight3D
@@ -53,13 +54,15 @@ var _rain_particles: CPUParticles3D
 
 # Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
 # scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x (desktop only,
-# phones always run MSAA off), far = camera view distance, fog = fog density,
-# smoke = drift puffs. Shadow ranges and smoke are trimmed for phone GPUs.
+# phones always run MSAA off), far = camera view distance, fog = exponential
+# fog density, cascades = shadow split count, lod = prop LOD bias (higher =
+# props drop sooner), density = world prop/building fill (0..1), smoke = drift
+# puffs. Shadow ranges, fog, LOD and density are trimmed for phone GPUs.
 const GRAPHICS_PRESETS := [
-	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 240.0, "fog": 0.0078, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
-	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 50.0, "shadow_blur": 2.2, "far": 340.0, "fog": 0.0050, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
-	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 100.0, "shadow_blur": 1.4, "far": 600.0, "fog": 0.0029, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
-	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 170.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "cascades": 2, "far": 900.0, "fog": 0.0060, "lod": 2.0, "density": 0.35, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.2, "cascades": 2, "far": 1300.0, "fog": 0.0035, "lod": 1.5, "density": 0.60, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
+	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 110.0, "shadow_blur": 1.4, "cascades": 4, "far": 1700.0, "fog": 0.0020, "lod": 1.1, "density": 0.85, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 200.0, "shadow_blur": 1.0, "cascades": 4, "far": 2300.0, "fog": 0.0013, "lod": 0.8, "density": 1.0, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
 ]
 
 
@@ -82,6 +85,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_pause_menu()
 	_build_lobby()
+	_build_login()
 	_build_coins()
 	_build_quests()
 	_build_day_night()
@@ -92,8 +96,10 @@ func _ready() -> void:
 	_apply_graphics()
 	apply_debug_info()
 	set_rain(Settings.rain_enabled)
-	# Open on the lobby. The world is ready behind it, paused until START.
-	open_lobby()
+	# Open on the login page first, then the lobby.
+	get_tree().paused = true
+	if login_panel != null:
+		login_panel.open()
 
 
 func _build_environment() -> void:
@@ -112,7 +118,7 @@ func _build_environment() -> void:
 	environment.ambient_light_energy = 0.26
 	environment.ambient_light_sky_contribution = 0.7
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.02
+	environment.tonemap_exposure = 0.95
 
 	# Light distance fog: the far city fades into the sky. This adds real depth
 	# for almost no GPU cost (it is per-pixel, not a pass over the scene).
@@ -123,6 +129,7 @@ func _build_environment() -> void:
 	environment.fog_sun_scatter = 0.15
 	environment.fog_aerial_perspective = 0.35
 	environment.fog_sky_affect = 0.35
+	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 
 	# A small contrast and saturation lift: colour reads on a phone screen. The
 	# Compatibility renderer ignores this if adjustment is not supported.
@@ -141,25 +148,22 @@ func _build_environment() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	# A weak fill light from the opposite side softens the shadows without a
-	# second shadow map, so the cost stays low on mobile.
-	fill_light = DirectionalLight3D.new()
-	fill_light.rotation_degrees = Vector3(-30.0, -145.0, 0.0)
-	fill_light.light_energy = 0.28
-	fill_light.light_color = Color(0.62, 0.74, 1.0)
-	fill_light.shadow_enabled = false
-	add_child(fill_light)
+	# Single DirectionalLight3D: no fill light and no moon light, so there is
+	# only one shadow-casting sun. Ambient (DayNight) fills the shadow side.
+	fill_light = null
 
 
 func _spawn_car() -> void:
 	car = preload("res://scripts/Car.gd").new()
+	car.world = world
+	car.game = self
 	car.position = world.car_spawn
 	car.rotation.y = world.car_heading
 	add_child(car)
 
-	# Give the challenges something to check against.
+	# Give the challenges and the chunk streamer something to check against.
+	world.car = car
 	world.speed_trap.car = car
-	world.drift_zone.car = car
 	world.garage_pad.car = car
 
 
@@ -167,6 +171,7 @@ func _build_traffic() -> void:
 	traffic = preload("res://scripts/Traffic.gd").new()
 	traffic.player = car
 	traffic.lanes = world.traffic_lanes()
+	traffic.ground = Callable(world, "height_at")
 	add_child(traffic)
 
 
@@ -282,6 +287,13 @@ func _build_lobby() -> void:
 	lobby.start_requested.connect(_on_lobby_start_requested)
 
 
+func _build_login() -> void:
+	login_panel = preload("res://scripts/LoginPanel.gd").new()
+	login_panel.game = self
+	add_child(login_panel)
+	login_panel.login_success.connect(_on_login_success)
+
+
 func _build_coins() -> void:
 	coin_field = preload("res://scripts/CoinField.gd").new()
 	coin_field.spots = world.coin_spots()
@@ -296,7 +308,6 @@ func _build_quests() -> void:
 
 func _wire_challenges() -> void:
 	world.speed_trap.awarded.connect(_on_speed_trap_awarded)
-	world.drift_zone.awarded.connect(_on_drift_awarded)
 	world.garage_pad.activated.connect(hud.open_garage)
 	coin_field.coin_collected.connect(_on_coin_collected)
 	quests.changed.connect(hud.set_quest_text)
@@ -345,9 +356,6 @@ func get_status_text() -> String:
 		var best := "--" if _race_best_lap <= 0.0 else "%.2f" % _race_best_lap
 		return "RACE   LAP %d/%d   CP %d/4   BEST %s s" % [_race_lap + 1, RACE_LAPS, _race_checkpoint, best]
 	var parts: Array[String] = []
-	var drift: String = world.drift_zone.get_status()
-	if drift != "":
-		parts.append(drift)
 	var trap: String = world.speed_trap.get_status()
 	if trap != "":
 		parts.append(trap)
@@ -428,6 +436,12 @@ func open_lobby(result_text: String = "") -> void:
 
 ## Lobby START button: close the lobby, put the car at the start point and run
 ## the selected mode.
+func _on_login_success(_account: String) -> void:
+	if login_panel != null:
+		login_panel.close()
+	open_lobby()
+
+
 func _on_lobby_start_requested(mode_index: int) -> void:
 	Settings.set_game_mode(mode_index)
 	get_tree().paused = false
@@ -589,6 +603,12 @@ func _apply_graphics() -> void:
 		if bool(quality.shadows):
 			sun.directional_shadow_max_distance = float(quality.shadow_distance)
 			sun.shadow_blur = float(quality.shadow_blur)
+			var cascades: int = int(quality.get("cascades", 2))
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if cascades >= 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.08
+			sun.directional_shadow_split_2 = 0.22
+			sun.directional_shadow_split_3 = 0.48
+			sun.directional_shadow_blend_splits = true
 	if fill_light != null:
 		fill_light.visible = bool(quality.fill)
 	if environment != null:
@@ -622,6 +642,8 @@ func _apply_graphics() -> void:
 			car.set_beam_range(float(quality.get("beam_range", 28.0)))
 	if traffic != null and traffic.has_method("set_quality"):
 		traffic.set_quality(preset)
+	if world != null and world.has_method("set_quality"):
+		world.set_quality(preset, quality)
 
 
 func _money(value: int) -> String:

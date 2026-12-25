@@ -160,7 +160,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 2.4", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 2.5", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
@@ -382,10 +382,10 @@ func _refresh_options() -> void:
 
 	var names := ["Low", "Mid", "High", "Ultra"]
 	var notes := [
-		"0.65 render scale, no shadows, 170 m view, light smoke, 2 NPC cars.",
-		"0.80 render scale, soft 50 m shadows, 280 m view, 4 NPC cars.",
-		"Full render scale, 100 m shadows, 600 m view, 7 NPC cars.",
-		"Full render scale, 170 m shadows, 1150 m view, 10 NPC cars.",
+		"0.65 render scale, no shadows, 900 m view, thin traffic, 2 NPC cars.",
+		"0.80 render scale, soft 60 m shadows, 1300 m view, 4 NPC cars.",
+		"Full render scale, 110 m cascaded shadows, 1700 m view, 7 NPC cars.",
+		"Full render scale, 200 m cascaded shadows, 2300 m view, 10 NPC cars.",
 	]
 	for index in _graphics_buttons.size():
 		var button: Button = _graphics_buttons[index]

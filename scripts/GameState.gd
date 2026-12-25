@@ -14,180 +14,190 @@ const START_CASH := 2000
 const MAX_LEVEL := 3
 const UPGRADE_COSTS := [800, 1600, 2600]  # cost for level 1, 2, 3
 
+# Paint choices in the garage. Index 0 keeps each car's factory colour.
 var paint_colors: Array = [
+	Color(0.62, 0.64, 0.68),  # factory colour
 	Color(0.86, 0.18, 0.16),  # red
 	Color(0.16, 0.42, 0.92),  # blue
 	Color(0.97, 0.82, 0.18),  # yellow
 ]
 
 
-# Eight real-name cars in the style of a Forza Horizon roster. Values are
-# arcade numbers, not real physics.
-# Index 0 is the free starter car; the others are bought in the garage.
-# Visual keys (cabin_size, cabin_z, stripe, spoiler, rim) give each car its own
-# shape. Paint colours and upgrades still apply on top of them.
+# Exact eight-car roster. Prices, drivetrains and top speeds follow the spec;
+# top_speed is stored in m/s and matches the listed km/h exactly.
+# The "audio" block tunes the per-car sound bank in res://audio/cars/<index>/:
+#   turbo/blowoff: boost spool and dump valve, pop: exhaust crackle on lift,
+#   reverse: reverse gear whine, shift: gear-shift clunk, squeal: brake squeal,
+#   abs: hydraulic brake tick, shift_time: seconds the engine cuts on a shift.
+# Visual silhouettes, glass, lamps and aero parts live in scripts/CarModel.gd.
 var cars: Array = [
 	{
 		"name": "2023 Nissan Z Performance",
-		"engine": "i4",          # sound set: "v8" or "i4"
+		"engine": "i4",          # fallback loop set: "v8" or "i4"
 		"engine_pitch": 0.92,   # rpm tone shift for this car
-		"price": 1500,
-		"drivetrain": "AWD",   # AWD = planted; RWD = slides under power
-		"accel": 13.0,          # forward acceleration in m/s^2
-		"top_speed": 32.0,      # m/s (~115 km/h)
+		"price": 0,
+		"drivetrain": "AWD",
+		"accel": 13.0,
+		"top_speed": 31.944,    # 115 km/h
 		"reverse_speed": 9.0,
-		"turn_rate": 2.10,      # rad/s
-		"grip": 13.0,           # lateral grip (higher = less slide)
-		"drift_grip": 2.6,      # lateral grip while the handbrake is held
-		"body_size": Vector3(1.90, 0.90, 4.35),
+		"turn_rate": 2.10,
+		"grip": 13.0,
+		"drift_grip": 2.6,
+		"body_size": Vector3(1.90, 0.90, 4.38),
 		"cabin_size": Vector3(1.50, 0.54, 1.90),
 		"cabin_z": -0.10,
 		"stripe": Color(0.92, 0.94, 0.98),
 		"spoiler": true,
-		"rim": Color(0.72, 0.74, 0.80),
-		"color": Color(0.86, 0.88, 0.92),
+		"rim": Color(0.40, 0.42, 0.46),
+		"color": Color(0.58, 0.66, 0.80),
+		"audio": {"turbo": true, "blowoff": 0.85, "pop": 0.45, "reverse": 0.55, "shift": 0.65, "squeal": 0.45, "abs": 0.55, "shift_time": 0.20},
 	},
 	{
 		"name": "1997 Mazda RX-7 Type RS",
-		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 1.15,   # rpm tone shift for this car
+		"engine": "i4",
+		"engine_pitch": 1.15,
 		"price": 4000,
 		"drivetrain": "RWD",
 		"accel": 17.0,
-		"top_speed": 38.0,      # m/s (~137 km/h)
+		"top_speed": 38.056,    # 137 km/h
 		"reverse_speed": 10.0,
 		"turn_rate": 2.50,
 		"grip": 11.0,
 		"drift_grip": 1.6,
-		"body_size": Vector3(1.95, 0.80, 4.00),
+		"body_size": Vector3(1.86, 0.80, 4.29),
 		"cabin_size": Vector3(1.45, 0.50, 1.70),
 		"cabin_z": -0.05,
 		"stripe": Color(0.10, 0.10, 0.12),
 		"spoiler": true,
 		"rim": Color(0.86, 0.87, 0.90),
-		"color": Color(0.95, 0.42, 0.10),
+		"color": Color(0.92, 0.93, 0.94),
+		"audio": {"turbo": true, "blowoff": 0.80, "pop": 0.85, "reverse": 0.85, "shift": 0.80, "squeal": 0.50, "abs": 0.45, "shift_time": 0.16},
 	},
 	{
 		"name": "2024 Ford Mustang Dark Horse",
-		"engine": "v8",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.90,   # rpm tone shift for this car
+		"engine": "v8",
+		"engine_pitch": 0.90,
 		"price": 6000,
 		"drivetrain": "RWD",
 		"accel": 19.0,
-		"top_speed": 41.0,
+		"top_speed": 41.111,    # 148 km/h
 		"reverse_speed": 10.0,
 		"turn_rate": 2.35,
 		"grip": 12.5,
 		"drift_grip": 1.9,
-		"body_size": Vector3(2.00, 0.86, 4.55),
+		"body_size": Vector3(1.98, 0.86, 4.81),
 		"cabin_size": Vector3(1.50, 0.52, 1.70),
 		"cabin_z": 0.28,
 		"stripe": Color(0.96, 0.96, 0.96),
 		"spoiler": false,
 		"rim": Color(0.20, 0.20, 0.22),
-		"color": Color(0.12, 0.20, 0.46),
+		"color": Color(0.16, 0.23, 0.40),
+		"audio": {"turbo": false, "blowoff": 0.0, "pop": 0.80, "reverse": 0.30, "shift": 0.80, "squeal": 0.35, "abs": 0.40, "shift_time": 0.22},
 	},
 	{
 		"name": "2022 Subaru WRX STI",
-		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.96,   # rpm tone shift for this car
+		"engine": "i4",
+		"engine_pitch": 0.96,
 		"price": 8500,
 		"drivetrain": "AWD",
 		"accel": 18.5,
-		"top_speed": 39.0,
+		"top_speed": 38.889,    # 140 km/h
 		"reverse_speed": 11.0,
 		"turn_rate": 2.70,
 		"grip": 14.5,
 		"drift_grip": 2.4,
-		"body_size": Vector3(1.85, 0.92, 4.05),
+		"body_size": Vector3(1.82, 0.92, 4.60),
 		"cabin_size": Vector3(1.55, 0.58, 2.10),
 		"cabin_z": -0.12,
 		"stripe": Color(0.10, 0.28, 0.75),
 		"spoiler": true,
 		"rim": Color(0.86, 0.72, 0.20),
-		"color": Color(0.92, 0.94, 0.95),
+		"color": Color(0.10, 0.30, 0.78),
+		"audio": {"turbo": true, "blowoff": 0.95, "pop": 0.55, "reverse": 0.75, "shift": 0.75, "squeal": 0.45, "abs": 0.45, "shift_time": 0.22},
 	},
 	{
 		"name": "2020 Toyota GR Supra 3.0",
-		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.88,   # rpm tone shift for this car
+		"engine": "i4",
+		"engine_pitch": 0.88,
 		"price": 12000,
 		"drivetrain": "RWD",
 		"accel": 21.0,
-		"top_speed": 44.0,
+		"top_speed": 43.889,    # 158 km/h
 		"reverse_speed": 11.0,
 		"turn_rate": 2.65,
 		"grip": 10.5,
 		"drift_grip": 1.4,
-		"body_size": Vector3(1.95, 0.78, 4.25),
+		"body_size": Vector3(1.88, 0.80, 4.38),
 		"cabin_size": Vector3(1.42, 0.52, 1.65),
 		"cabin_z": -0.05,
 		"stripe": Color(0.06, 0.06, 0.07),
 		"spoiler": true,
-		"rim": Color(0.76, 0.77, 0.81),
+		"rim": Color(0.70, 0.72, 0.76),
 		"color": Color(0.78, 0.10, 0.12),
+		"audio": {"turbo": true, "blowoff": 0.75, "pop": 0.70, "reverse": 0.45, "shift": 0.85, "squeal": 0.40, "abs": 0.45, "shift_time": 0.17},
 	},
 	{
 		"name": "2023 Porsche 911 Turbo S",
-		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.94,   # rpm tone shift for this car
+		"engine": "i4",
+		"engine_pitch": 0.94,
 		"price": 20000,
 		"drivetrain": "AWD",
 		"accel": 24.0,
-		"top_speed": 52.0,
+		"top_speed": 51.944,    # 187 km/h
 		"reverse_speed": 12.0,
 		"turn_rate": 2.55,
 		"grip": 15.0,
 		"drift_grip": 2.2,
-		"body_size": Vector3(2.05, 0.74, 4.40),
+		"body_size": Vector3(1.92, 0.78, 4.54),
 		"cabin_size": Vector3(1.40, 0.50, 1.85),
 		"cabin_z": 0.10,
 		"stripe": Color(0.95, 0.80, 0.20),
 		"spoiler": true,
 		"rim": Color(0.90, 0.90, 0.92),
-		"color": Color(0.66, 0.70, 0.76),
+		"color": Color(0.72, 0.74, 0.78),
+		"audio": {"turbo": true, "blowoff": 0.80, "pop": 0.80, "reverse": 0.40, "shift": 1.0, "squeal": 0.80, "abs": 0.50, "shift_time": 0.10},
 	},
 	{
 		"name": "1986 Toyota Sprinter Trueno",
-		"engine": "i4",          # sound set: "v8" or "i4"
-		"engine_pitch": 1.12,   # rpm tone shift for this car
+		"engine": "i4",
+		"engine_pitch": 1.12,
 		"price": 30000,
 		"drivetrain": "RWD",
 		"accel": 23.0,
-		"top_speed": 47.0,
+		"top_speed": 46.944,    # 169 km/h
 		"reverse_speed": 12.0,
 		"turn_rate": 2.85,
 		"grip": 9.5,
 		"drift_grip": 1.2,
-		"body_size": Vector3(2.00, 0.76, 4.30),
+		"body_size": Vector3(1.70, 0.80, 4.20),
 		"cabin_size": Vector3(1.45, 0.54, 1.95),
 		"cabin_z": 0.05,
 		"stripe": Color(0.08, 0.08, 0.09),
 		"spoiler": false,
 		"rim": Color(0.80, 0.80, 0.82),
-		"color": Color(0.95, 0.95, 0.93),
+		"color": Color(0.93, 0.93, 0.91),
+		"audio": {"turbo": false, "blowoff": 0.0, "pop": 0.65, "reverse": 0.65, "shift": 0.75, "squeal": 0.40, "abs": 0.35, "shift_time": 0.24},
 	},
 	{
-		# Yellow Lamborghini with its own low-poly wedge body (Car.gd).
 		"name": "2023 Lamborghini Aventador SVJ",
-		"engine": "v8",          # sound set: "v8" or "i4"
-		"engine_pitch": 0.84,   # rpm tone shift for this car
+		"engine": "v8",
+		"engine_pitch": 0.84,
 		"price": 50000,
 		"drivetrain": "AWD",
 		"accel": 32.0,
-		"top_speed": 97.22,     # m/s = 350 km/h, this car only
+		"top_speed": 97.222,    # 350 km/h, this car only
 		"reverse_speed": 13.0,
 		"turn_rate": 2.60,
 		"grip": 16.0,
 		"drift_grip": 2.3,
-		"body_size": Vector3(2.10, 0.78, 4.70),
+		"body_size": Vector3(2.04, 0.78, 4.72),
 		"cabin_size": Vector3(1.40, 0.40, 1.70),
 		"cabin_z": 0.20,
 		"stripe": Color(0.93, 0.73, 0.20),
 		"spoiler": false,
-		"rim": Color(0.88, 0.88, 0.90),
+		"rim": Color(0.55, 0.56, 0.60),
 		"color": Color(0.92, 0.71, 0.22),
-		"custom_body": "lambo",
+		"audio": {"turbo": false, "blowoff": 0.0, "pop": 1.0, "reverse": 0.80, "shift": 0.95, "squeal": 0.60, "abs": 0.55, "shift_time": 0.11},
 	},
 ]
 
@@ -219,7 +229,9 @@ func get_stats() -> Dictionary:
 	stats.grip *= 1.0 - 0.05 * tire_level
 	stats.drift_grip *= maxf(0.45, 1.0 - 0.18 * tire_level)
 
-	stats.color = paint_colors[paint]
+	# Paint index 0 keeps the factory colour of the car; 1..3 are custom paints.
+	if paint > 0:
+		stats.color = paint_colors[clampi(paint, 0, paint_colors.size() - 1)]
 	return stats
 
 

@@ -1,0 +1,91 @@
+extends RefCounted
+## Shared street and nature prop meshes, batched per chunk with MultiMesh.
+## (Buildings live in BuildingKit; these are small roadside / scenery props.)
+
+const WMat = preload("res://scripts/world/WorldMaterials.gd")
+const Geo = preload("res://scripts/world/Geo.gd")
+
+var _cache: Dictionary = {}
+
+
+func mesh(key: String) -> ArrayMesh:
+	if _cache.has(key):
+		return _cache[key]
+	var g := Geo.new()
+	var mats := {}
+	match key:
+		"tree_pine":
+			mats = {"bark": WMat.flat("bark", Color(0.28, 0.20, 0.14), 0.95), "leaf": WMat.flat("needles", Color(0.13, 0.29, 0.15), 0.92)}
+			g.cylinder("bark", Vector3.ZERO, 0.30, 0.20, 3.0, 6, false)
+			g.cylinder("leaf", Vector3(0, 2.3, 0), 2.5, 0.05, 3.3, 7, false)
+			g.cylinder("leaf", Vector3(0, 4.4, 0), 1.95, 0.05, 2.9, 7, false)
+			g.cylinder("leaf", Vector3(0, 6.4, 0), 1.35, 0.05, 2.6, 7, false)
+		"tree_round":
+			mats = {"bark": WMat.flat("bark", Color(0.28, 0.20, 0.14), 0.95), "leaf": WMat.flat("leaves", Color(0.22, 0.40, 0.17), 0.90)}
+			g.cylinder("bark", Vector3.ZERO, 0.32, 0.24, 3.0, 6, false)
+			g.cylinder("leaf", Vector3(0, 2.5, 0), 1.25, 2.7, 2.0, 8, true)
+			g.cylinder("leaf", Vector3(0, 4.5, 0), 2.7, 1.5, 1.8, 8, true)
+			g.cylinder("leaf", Vector3(0, 6.3, 0), 1.5, 0.05, 0.9, 8, false)
+		"cactus":
+			mats = {"leaf": WMat.flat("cactus_green", Color(0.22, 0.42, 0.22), 0.85)}
+			g.cylinder("leaf", Vector3.ZERO, 0.34, 0.28, 3.4, 7, true)
+			g.cylinder("leaf", Vector3(-0.75, 1.0, 0), 0.17, 0.15, 1.5, 6, true)
+			g.cylinder("leaf", Vector3(0.75, 1.4, 0), 0.17, 0.15, 1.3, 6, true)
+			g.box("leaf", Vector3(-0.38, 1.0, 0), Vector3(0.75, 0.24, 0.24))
+			g.box("leaf", Vector3(0.38, 1.4, 0), Vector3(0.75, 0.24, 0.24))
+		"bush":
+			mats = {"leaf": WMat.flat("bush_green", Color(0.26, 0.38, 0.18), 0.92)}
+			g.cylinder("leaf", Vector3.ZERO, 0.95, 0.25, 0.95, 7, true)
+		"rock":
+			mats = {"rock": WMat.flat("rock_col", Color(0.45, 0.42, 0.38), 0.95)}
+			g.cylinder("rock", Vector3.ZERO, 1.0, 0.62, 0.7, 7, true)
+			g.cylinder("rock", Vector3(0.1, 0.7, 0.05), 0.55, 0.20, 0.5, 6, true)
+		"streetlight":
+			mats = {"post": WMat.flat("post", Color(0.22, 0.24, 0.27), 0.6, 0.5), "lamp": WMat.lamp_warm()}
+			g.cylinder("post", Vector3.ZERO, 0.15, 0.09, 8.2, 6, false)
+			g.box("post", Vector3(1.2, 8.15, 0.0), Vector3(2.4, 0.12, 0.12))
+			g.box("post", Vector3(2.25, 8.02, 0.0), Vector3(0.95, 0.16, 0.42))
+			g.box("lamp", Vector3(2.25, 7.92, 0.0), Vector3(0.72, 0.08, 0.30))
+		"signal":
+			mats = {"post": WMat.flat("post", Color(0.22, 0.24, 0.27), 0.6, 0.5), "red": WMat.signal_red(), "yel": WMat.signal_yellow(), "grn": WMat.signal_green()}
+			g.cylinder("post", Vector3.ZERO, 0.13, 0.10, 6.0, 6, false)
+			g.box("post", Vector3(1.8, 5.9, 0.0), Vector3(3.6, 0.12, 0.12))
+			g.box("post", Vector3(3.2, 5.2, 0.0), Vector3(0.46, 1.3, 0.42))
+			g.box("red", Vector3(3.2, 5.62, 0.22), Vector3(0.24, 0.24, 0.06))
+			g.box("yel", Vector3(3.2, 5.20, 0.22), Vector3(0.24, 0.24, 0.06))
+			g.box("grn", Vector3(3.2, 4.78, 0.22), Vector3(0.24, 0.24, 0.06))
+		"ramp":
+			mats = {"deck": WMat.wood_material(), "trim": WMat.flat("ramp_trim", Color(0.30, 0.31, 0.34), 0.6, 0.5)}
+			var hw := 2.6
+			var z_lo := -4.5
+			var z_hi := 3.5
+			var h := 1.8
+			# Sloped deck.
+			g.quad("deck", Vector3(-hw, 0.06, z_lo), Vector3(hw, 0.06, z_lo), Vector3(hw, h, z_hi), Vector3(-hw, h, z_hi),
+				Vector2(-hw, z_lo), Vector2(hw, z_lo), Vector2(hw, z_hi), Vector2(-hw, z_hi), Vector3.UP)
+			# Side walls (triangles) and back plate.
+			for side in [-1.0, 1.0]:
+				var x: float = float(side) * hw
+				g.tri("trim", Vector3(x, 0.0, z_lo), Vector3(x, 0.0, z_hi), Vector3(x, h, z_hi),
+					Vector2(z_lo, 0), Vector2(z_hi, 0), Vector2(z_hi, -h), Vector3(float(side), 0, 0))
+			g.quad("trim", Vector3(-hw, h, z_hi), Vector3(hw, h, z_hi), Vector3(hw, 0.0, z_hi), Vector3(-hw, 0.0, z_hi),
+				Vector2(-hw, 0), Vector2(hw, 0), Vector2(hw, h), Vector2(-hw, h), Vector3(0, 0, 1))
+			g.box("trim", Vector3(0.0, h * 0.5 - 0.1, 2.9), Vector3(hw * 2.0, 0.2, 0.2))
+		"container":
+			mats = {"body": WMat.instance_tint("corrugated"), "frame": WMat.flat("cont_frame", Color(0.25, 0.26, 0.28), 0.7, 0.4)}
+			g.box("body", Vector3(0, 1.32, 0), Vector3(6.06, 2.6, 2.44), 0.0, "body")
+			for sx in [-3.02, 3.02]:
+				for sz in [-1.21, 1.21]:
+					g.box("frame", Vector3(float(sx), 1.35, float(sz)), Vector3(0.16, 2.7, 0.16))
+			for sy in [0.08, 2.62]:
+				g.box("frame", Vector3(0.0, sy, 1.21), Vector3(6.06, 0.16, 0.16))
+				g.box("frame", Vector3(0.0, sy, -1.21), Vector3(6.06, 0.16, 0.16))
+				g.box("frame", Vector3(3.02, sy, 0.0), Vector3(0.16, 0.16, 2.44))
+				g.box("frame", Vector3(-3.02, sy, 0.0), Vector3(0.16, 0.16, 2.44))
+			# Corrugation ribs along the sides.
+			for r in 7:
+				g.box("frame", Vector3(-2.55 + float(r) * 0.85, 1.35, 1.23), Vector3(0.06, 2.3, 0.05))
+				g.box("frame", Vector3(-2.55 + float(r) * 0.85, 1.35, -1.23), Vector3(0.06, 2.3, 0.05))
+	var m := g.to_mesh(mats)
+	_cache[key] = m
+	return m

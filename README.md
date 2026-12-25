@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.4** (shown on the HUD, in the lobby and in the pause menu).
+Current build: **Alpha 2.5** (shown on the HUD, in the lobby and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -361,9 +361,9 @@ day-night, presets, developer code) and makes the game touch-first for phones.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
 
-## Alpha 2.4 update
+## Alpha 2.5 update
 
-Alpha 2.4 adds nitro, Race mode, rain, car damage, PBR car materials and 3D
+Alpha 2.5 adds nitro, Race mode, rain, car damage, PBR car materials and 3D
 per-car audio, and fixes the bugs found in Alpha 2.3.
 
 **New features**

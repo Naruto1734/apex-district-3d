@@ -1,0 +1,225 @@
+extends CanvasLayer
+## Login page. Players can create a local account, log in, delete it or open the
+## download page. "Login with Google" opens the browser (cloud sync needs a
+## backend service to be wired up).
+
+signal login_success(account: String)
+
+var game = null
+
+const ACCOUNTS_PATH := "user://accounts.json"
+
+var _panel: Control
+var _email: LineEdit
+var _password: LineEdit
+var _status: Label
+
+var _accounts: Dictionary = {}
+
+
+func _ready() -> void:
+	layer = 30
+	_load_accounts()
+	_build()
+
+
+func _build() -> void:
+	_panel = Control.new()
+	_panel.anchor_left = 0.0
+	_panel.anchor_top = 0.0
+	_panel.anchor_right = 1.0
+	_panel.anchor_bottom = 1.0
+	add_child(_panel)
+
+	var bg := ColorRect.new()
+	bg.color = Color(0.04, 0.05, 0.08, 1.0)
+	bg.anchor_left = 0.0
+	bg.anchor_top = 0.0
+	bg.anchor_right = 1.0
+	bg.anchor_bottom = 1.0
+	_panel.add_child(bg)
+
+	var column := VBoxContainer.new()
+	column.anchor_left = 0.5
+	column.anchor_top = 0.5
+	column.anchor_right = 0.5
+	column.anchor_bottom = 0.5
+	column.offset_left = -260.0
+	column.offset_right = 260.0
+	column.offset_top = -320.0
+	column.offset_bottom = 320.0
+	column.add_theme_constant_override("separation", 14)
+	_panel.add_child(column)
+
+	var title := Label.new()
+	title.text = "APEX DISTRICT 3D"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 34)
+	column.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "Log in to save your progress."
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(sub)
+
+	_email = LineEdit.new()
+	_email.placeholder_text = "Email or username"
+	_email.custom_minimum_size = Vector2(0, 52)
+	column.add_child(_email)
+
+	_password = LineEdit.new()
+	_password.placeholder_text = "Password"
+	_password.secret = true
+	_password.custom_minimum_size = Vector2(0, 52)
+	column.add_child(_password)
+
+	var login_btn := Button.new()
+	login_btn.text = "LOG IN"
+	login_btn.custom_minimum_size = Vector2(0, 52)
+	login_btn.pressed.connect(_on_login)
+	column.add_child(login_btn)
+
+	var create_btn := Button.new()
+	create_btn.text = "CREATE ACCOUNT"
+	create_btn.custom_minimum_size = Vector2(0, 52)
+	create_btn.pressed.connect(_on_create)
+	column.add_child(create_btn)
+
+	var google_btn := Button.new()
+	google_btn.text = "LOGIN WITH GOOGLE"
+	google_btn.custom_minimum_size = Vector2(0, 52)
+	google_btn.pressed.connect(_on_google)
+	column.add_child(google_btn)
+
+	var delete_btn := Button.new()
+	delete_btn.text = "DELETE ACCOUNT"
+	delete_btn.custom_minimum_size = Vector2(0, 52)
+	delete_btn.pressed.connect(_on_delete)
+	column.add_child(delete_btn)
+
+	var download_btn := Button.new()
+	download_btn.text = "DOWNLOAD GAME"
+	download_btn.custom_minimum_size = Vector2(0, 52)
+	download_btn.pressed.connect(_on_download)
+	column.add_child(download_btn)
+
+	_status = Label.new()
+	_status.text = ""
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_status)
+
+
+func open() -> void:
+	_panel.visible = true
+
+
+func close() -> void:
+	_panel.visible = false
+
+
+func _on_login() -> void:
+	var user := _email.text.strip_edges()
+	var passw := _password.text
+	if user == "" or passw == "":
+		_status.text = "Type email and password."
+		return
+	if not _accounts.has(user):
+		_status.text = "Account not found."
+		return
+	if String(_accounts[user].get("password", "")) != passw:
+		_status.text = "Wrong password."
+		return
+	_apply_progress(user)
+	_status.text = "Welcome back, %s." % user
+	await get_tree().create_timer(0.6).timeout
+	close()
+	login_success.emit(user)
+
+
+func _on_create() -> void:
+	var user := _email.text.strip_edges()
+	var passw := _password.text
+	if user == "" or passw == "":
+		_status.text = "Type email and password."
+		return
+	if _accounts.has(user):
+		_status.text = "Account already exists."
+		return
+	_accounts[user] = {"password": passw, "progress": _capture_progress()}
+	_save_accounts()
+	_status.text = "Account created."
+	await get_tree().create_timer(0.6).timeout
+	close()
+	login_success.emit(user)
+
+
+func _on_google() -> void:
+	# Cloud sync with Google needs a backend service. Open the browser for now.
+	OS.shell_open("https://accounts.google.com")
+	_status.text = "Google sign-in opens in the browser. Cloud sync is not wired yet."
+
+
+func _on_delete() -> void:
+	var user := _email.text.strip_edges()
+	if not _accounts.has(user):
+		_status.text = "Account not found."
+		return
+	_accounts.erase(user)
+	_save_accounts()
+	_status.text = "Account deleted."
+
+
+func _on_download() -> void:
+	OS.shell_open("https://github.com")
+	_status.text = "Download page opened in the browser."
+
+
+func _capture_progress() -> Dictionary:
+	if GameState == null:
+		return {}
+	return {
+		"cash": GameState.cash,
+		"owned": GameState.owned.duplicate(),
+		"current_car": GameState.current_car,
+		"engine_level": GameState.engine_level,
+		"tire_level": GameState.tire_level,
+		"paint": GameState.paint,
+	}
+
+
+func _apply_progress(user: String) -> void:
+	var progress: Dictionary = _accounts[user].get("progress", {})
+	if progress.is_empty():
+		return
+	if GameState == null:
+		return
+	GameState.cash = int(progress.get("cash", GameState.cash))
+	GameState.owned = progress.get("owned", GameState.owned).duplicate()
+	GameState.current_car = int(progress.get("current_car", GameState.current_car))
+	GameState.engine_level = int(progress.get("engine_level", GameState.engine_level))
+	GameState.tire_level = int(progress.get("tire_level", GameState.tire_level))
+	GameState.paint = int(progress.get("paint", GameState.paint))
+	GameState.cash_changed.emit(GameState.cash)
+	GameState.garage_changed.emit()
+	GameState.save()
+
+
+func _load_accounts() -> void:
+	if not FileAccess.file_exists(ACCOUNTS_PATH):
+		return
+	var file := FileAccess.open(ACCOUNTS_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) == TYPE_DICTIONARY:
+		_accounts = parsed
+
+
+func _save_accounts() -> void:
+	var file := FileAccess.open(ACCOUNTS_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify(_accounts))
+	file.close()

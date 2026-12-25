@@ -1,7 +1,7 @@
 extends Node
-## Sun, moon and the smooth day-night cycle.
+## Sun and the smooth day-night cycle.
 ##
-## Rotates the main DirectionalLight3D (and a dim moon light at night), blends
+## Rotates the main DirectionalLight3D (the only shadow light), blends
 ## sky, ambient light and fog across Morning, Day, Sunset, Dusk and Night, and
 ## tells the world and the player car when to switch their night lights on.
 ## The cycle speed comes from Settings (set in the Developer panel).
@@ -37,12 +37,9 @@ const KEYS: Array = [
 
 
 func _ready() -> void:
-	moon_light = DirectionalLight3D.new()
-	moon_light.light_color = Color(0.55, 0.66, 0.95)
-	moon_light.light_energy = 0.0
-	moon_light.shadow_enabled = false
-	moon_light.visible = false
-	add_child(moon_light)
+	# One DirectionalLight3D only (the sun). The old separate moon light is gone:
+	# at night the sun fades out and the sky shader draws the moon and stars.
+	moon_light = null
 	set_time(hour)
 
 
@@ -126,7 +123,9 @@ func _apply_frame() -> void:
 
 	_aim(sun, sun_dir)
 	sun.light_color = k.sc
-	sun.light_energy = float(k.sun) * (0.65 if rain else 1.0)
+	# 0.78 scales the keyframe sun down: the world tiles are bright PBR maps and
+	# a full 1.5 sun blows them out under filmic tonemapping.
+	sun.light_energy = float(k.sun) * 0.66 * (0.65 if rain else 1.0)
 	sun.shadow_enabled = shadow_allowed and float(k.sun) > 0.08 and night_factor < 0.85
 
 	if moon_light != null:
@@ -140,7 +139,7 @@ func _apply_frame() -> void:
 	if environment != null:
 		environment.ambient_light_energy = base_ambient * float(k.amb) * (0.70 if rain else 1.0)
 		environment.fog_light_color = k.fog
-		environment.fog_light_energy = float(k.fe)
+		environment.fog_light_energy = float(k.fe) * 0.72
 
 	if sky_material != null:
 		sky_material.set_shader_parameter("top_color", k.top)

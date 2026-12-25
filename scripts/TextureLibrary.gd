@@ -410,7 +410,9 @@ static func car_rim(index: int) -> ImageTexture:
 
 
 
-## Orange-peel paint normal map with subtle panel seams.
+## Clear-coat paint normal map: subtle orange peel plus recessed panel seams.
+## Tiled by triplanar mapping on the sculpted bodies, so one 128 px map gives
+## every car the same fine paint texture and panel-line detail.
 static func car_paint_normal() -> ImageTexture:
 	if _cache.has("car_paint_normal"):
 		return _cache["car_paint_normal"]
@@ -420,17 +422,27 @@ static func car_paint_normal() -> ImageTexture:
 	rng.seed = 20241
 	for y in size:
 		for x in size:
-			var seam_x := 1.0 if (x % 32 < 2) else 0.0
-			var seam_y := 1.0 if (y % 32 < 2) else 0.0
-			var nx := 0.5 + rng.randf_range(-0.06, 0.06) + seam_x * 0.12
-			var ny := 0.5 + rng.randf_range(-0.06, 0.06) + seam_y * 0.12
-			var nz := 0.86
-			image.set_pixel(x, y, Color(clampf(nx,0.0,1.0), clampf(ny,0.0,1.0), clampf(nz,0.0,1.0)))
+			# Orange peel: soft low bumps with a fine random grain on top.
+			var peel_x := 0.028 * sin(float(x) * 0.42 + float(y) * 0.13)
+			var peel_y := 0.028 * sin(float(y) * 0.38 + float(x) * 0.11)
+			var nx := 0.5 + peel_x + rng.randf_range(-0.022, 0.022)
+			var ny := 0.5 + peel_y + rng.randf_range(-0.022, 0.022)
+			# Panel seams: a narrow V groove along the tile edges.
+			var dx: int = mini(x, size - 1 - x)
+			var dy: int = mini(y, size - 1 - y)
+			if dx < 2:
+				nx += 0.16 if x < size / 2 else -0.16
+			if dy < 2:
+				ny += 0.16 if y < size / 2 else -0.16
+			var nz := sqrt(maxf(0.08, 1.0 - pow(nx - 0.5, 2.0) * 4.0 - pow(ny - 0.5, 2.0) * 4.0))
+			image.set_pixel(x, y, Color(clampf(nx, 0.0, 1.0), clampf(ny, 0.0, 1.0), clampf(nz, 0.0, 1.0)))
 	_cache["car_paint_normal"] = _finish(image)
 	return _cache["car_paint_normal"]
 
 
-## Roughness variation for car paint (0.14-0.28).
+## Roughness map for clear-coat paint. Values are 0.5..1.0 and the Car.gd
+## paint material sets roughness 0.28, so the final gloss stays in the
+## 0.14..0.28 band. Seam grooves are rougher than the clear panels.
 static func car_paint_roughness() -> ImageTexture:
 	if _cache.has("car_paint_roughness"):
 		return _cache["car_paint_roughness"]
@@ -440,9 +452,12 @@ static func car_paint_roughness() -> ImageTexture:
 	rng.seed = 20242
 	for y in size:
 		for x in size:
-			var v := 0.21 + 0.05 * sin(float(x) * 0.31) * sin(float(y) * 0.27)
-			v += rng.randf_range(-0.02, 0.02)
-			v = clampf(v, 0.14, 0.28)
+			var v := 0.78 + 0.08 * sin(float(x) * 0.21) * sin(float(y) * 0.19)
+			v += rng.randf_range(-0.04, 0.04)
+			v = clampf(v, 0.52, 0.9)
+			# Cavity dirt in the panel seams: matte, like a shadowed gap.
+			if x < 2 or x >= size - 2 or y < 2 or y >= size - 2:
+				v = 1.0
 			image.set_pixel(x, y, Color(v, v, v))
 	_cache["car_paint_roughness"] = _finish(image)
 	return _cache["car_paint_roughness"]
@@ -492,7 +507,8 @@ static func carbon_fiber_roughness() -> ImageTexture:
 	return _cache["carbon_fiber_roughness"]
 
 
-## Ventilated brake rotor texture.
+## Ventilated brake rotor face: machined concentric rings, cross-drilled
+## holes and a dark hub. Used on the spinning rotor disc of every wheel.
 static func brake_rotor() -> ImageTexture:
 	if _cache.has("brake_rotor"):
 		return _cache["brake_rotor"]
@@ -501,46 +517,132 @@ static func brake_rotor() -> ImageTexture:
 	var centre := Vector2(size * 0.5, size * 0.5)
 	for y in size:
 		for x in size:
-			var d := Vector2(x + 0.5, y + 0.5).distance_to(centre) / (size * 0.5)
-			var col := Color(0.18, 0.18, 0.20)
-			if d > 0.25 and d < 0.92:
-				col = Color(0.55, 0.56, 0.60)
-				# drilled holes
-				var ang := atan2(y - size * 0.5, x - size * 0.5)
-				if (int((ang + PI) * 8.0) % 2 == 0) and d > 0.45 and d < 0.82:
-					col = Color(0.12, 0.12, 0.14)
+			var offset := Vector2(x + 0.5, y + 0.5) - centre
+			var d := offset.length() / (size * 0.5)
+			var col := Color(0.14, 0.14, 0.16)
+			if d > 0.28 and d < 0.94:
+				# Machined rings catch the light in thin concentric bands.
+				var ring := 0.52 + 0.10 * sin(d * 90.0)
+				col = Color(ring, ring * 1.01, ring * 1.05)
+				# Cross-drilled ventilation holes on two staggered rings.
+				var ang := atan2(offset.y, offset.x)
+				var hole_a := absf(fmod((ang + PI) * 0.08 / (2.0 * PI) * 40.0, 1.0) - 0.5)
+				var hole_b := absf(fmod((ang + PI) * 0.08 / (2.0 * PI) * 40.0 + 0.5, 1.0) - 0.5)
+				if d > 0.50 and d < 0.60 and hole_a < 0.16:
+					col = Color(0.08, 0.08, 0.10)
+				if d > 0.72 and d < 0.82 and hole_b < 0.16:
+					col = Color(0.08, 0.08, 0.10)
+				# Vent slots on the outer edge.
+				if d >= 0.88 and int((ang + PI) * 18.0 / PI) % 2 == 0:
+					col = Color(0.20, 0.20, 0.23)
+			if d > 0.94:
+				col = Color(0.32, 0.33, 0.36)
 			image.set_pixel(x, y, col)
 	_cache["brake_rotor"] = _finish(image)
 	return _cache["brake_rotor"]
 
 
-## Headlight emission mask.
+## Single-lens emission masks. Each lens mesh carries one of these masks, so
+## low beam, high beam, brake light and reverse light have their own pattern.
+static func _mask_cached(key: String, builder: Callable) -> ImageTexture:
+	if _cache.has(key):
+		return _cache[key]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.0, 0.0, 0.0))
+	builder.call(image, size)
+	_cache[key] = _finish(image)
+	return _cache[key]
+
+
+## Low beam: a warm projector hotspot with a soft halo and a dim rim.
+static func light_mask_low() -> ImageTexture:
+	return _mask_cached("mask_low", func(image: Image, size: int) -> void:
+		var c := Vector2(size * 0.5, size * 0.5)
+		for y in size:
+			for x in size:
+				var d := Vector2(x + 0.5, y + 0.5).distance_to(c) / (size * 0.5)
+				var v := clampf(1.0 - d, 0.0, 1.0)
+				v = pow(v, 1.6)
+				v += 0.85 * maxf(0.0, 1.0 - d * 3.0)
+				# DRL brow along the top edge of the lens.
+				if y < 9:
+					v = maxf(v, 0.9)
+				image.set_pixel(x, y, Color(clampf(v, 0.0, 1.0), clampf(v, 0.0, 1.0), clampf(v, 0.0, 1.0)))
+	)
+
+
+## High beam: the whole lens is bright with a hot centre and side streaks.
+static func light_mask_high() -> ImageTexture:
+	return _mask_cached("mask_high", func(image: Image, size: int) -> void:
+		var c := Vector2(size * 0.5, size * 0.5)
+		for y in size:
+			for x in size:
+				var d := Vector2(x + 0.5, y + 0.5).distance_to(c) / (size * 0.5)
+				var v := clampf(1.15 - d * 0.75, 0.0, 1.0)
+				v += 0.9 * maxf(0.0, 1.0 - d * 4.0)
+				if absf(y - size * 0.5) < 5.0:
+					v = maxf(v, 0.85)
+				image.set_pixel(x, y, Color(clampf(v, 0.0, 1.0), clampf(v, 0.0, 1.0), clampf(v, 0.0, 1.0)))
+	)
+
+
+## Brake light: stacked horizontal LED bars with a glow behind them.
+static func light_mask_brake() -> ImageTexture:
+	return _mask_cached("mask_brake", func(image: Image, size: int) -> void:
+		for y in size:
+			for x in size:
+				var v := 0.28
+				var band := y % 12
+				if band >= 3 and band <= 8:
+					v = 1.0
+				if x < 4 or x >= size - 4:
+					v *= 0.55
+				image.set_pixel(x, y, Color(v, v, v))
+	)
+
+
+## Reverse light: clear segmented lamp with a bright centre bar.
+static func light_mask_reverse() -> ImageTexture:
+	return _mask_cached("mask_reverse", func(image: Image, size: int) -> void:
+		for y in size:
+			for x in size:
+				var v := 0.45
+				var band := x % 14
+				if band >= 4 and band <= 10:
+					v = 1.0
+				if absf(y - size * 0.5) > size * 0.36:
+					v *= 0.4
+				image.set_pixel(x, y, Color(v, v, v))
+	)
+
+
+## Legacy multi-lamp headlight mask, kept for older parts.
 static func light_mask_head() -> ImageTexture:
 	if _cache.has("light_mask_head"):
 		return _cache["light_mask_head"]
 	var size := 128
 	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	image.fill(Color(0,0,0))
-	# two headlight rectangles
+	image.fill(Color(0, 0, 0))
 	for rx in [16, 76]:
 		for yy in range(40, 88):
 			for xx in range(rx, rx + 36):
-				image.set_pixel(xx, yy, Color(1,1,1))
+				image.set_pixel(xx, yy, Color(1, 1, 1))
 	_cache["light_mask_head"] = _finish(image)
 	return _cache["light_mask_head"]
 
 
-## Taillight emission mask.
+## Legacy multi-lamp tail mask, kept for older parts.
 static func light_mask_tail() -> ImageTexture:
 	if _cache.has("light_mask_tail"):
 		return _cache["light_mask_tail"]
 	var size := 128
 	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
-	image.fill(Color(0,0,0))
+	image.fill(Color(0, 0, 0))
 	for rx in [12, 72]:
 		for yy in range(44, 84):
 			for xx in range(rx, rx + 44):
-				image.set_pixel(xx, yy, Color(1,1,1))
+				image.set_pixel(xx, yy, Color(1, 1, 1))
 	_cache["light_mask_tail"] = _finish(image)
 	return _cache["light_mask_tail"]
 

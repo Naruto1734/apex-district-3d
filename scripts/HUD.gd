@@ -33,6 +33,8 @@ var _nitro_bar: ProgressBar
 var _damage_bar: ProgressBar
 var _debug_label: Label
 var _toast_time := 0.0
+var _map_button: Button
+var _map_panel = null
 var _top_buttons: Array = []
 var _last_speed := -1
 var _last_status := ""
@@ -45,6 +47,9 @@ func _ready() -> void:
 
 	GameState.cash_changed.connect(func(_value: int) -> void: refresh())
 	GameState.garage_changed.connect(refresh)
+	_map_panel = preload("res://scripts/MapPanel.gd").new()
+	_map_panel.game = game
+	add_child(_map_panel)
 	if not get_viewport().size_changed.is_connected(_layout_safe):
 		get_viewport().size_changed.connect(_layout_safe)
 	_layout_safe()
@@ -122,7 +127,7 @@ func _build_hud() -> void:
 	_left_box.add_child(_quest_label)
 
 	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 2.4", 18, Color(0.62, 0.76, 0.92))
+	_version_label = _make_label("ALPHA 2.5", 18, Color(0.62, 0.76, 0.92))
 	_left_box.add_child(_version_label)
 
 	# Hidden debug line for the Developer panel.
@@ -157,7 +162,8 @@ func _build_hud() -> void:
 	_nitro_button = _make_top_button("NITRO", _on_nitro_pressed)
 	_reset_button = _make_top_button("RESET", _on_reset_pressed)
 	_pause_button = _make_top_button("PAUSE", func() -> void: pause_pressed.emit())
-	_top_buttons = [_pause_button, _reset_button, _nitro_button, _camera_button, _radio_button, _garage_button]
+	_map_button = _make_top_button("MAP", _on_map_pressed)
+	_top_buttons = [_pause_button, _reset_button, _nitro_button, _camera_button, _radio_button, _garage_button, _map_button]
 	if _nitro_button != null:
 		_nitro_button.button_down.connect(func() -> void: Controls.touch_nitro = true)
 		_nitro_button.button_up.connect(func() -> void: Controls.touch_nitro = false)
@@ -205,6 +211,7 @@ func _layout_safe() -> void:
 	var specs: Array = [
 		[_pause_button, 116.0], [_reset_button, 112.0], [_nitro_button, 118.0],
 		[_camera_button, 132.0], [_radio_button, 126.0], [_garage_button, 124.0],
+		[_map_button, 100.0],
 	]
 	var gap := 10.0
 	var x: float = -float(insets.right)
@@ -253,6 +260,11 @@ func _on_nitro_pressed() -> void:
 	pass
 
 
+func _on_map_pressed() -> void:
+	if _map_panel != null:
+		_map_panel.open()
+
+
 ## Short label on the RADIO button ("RADIO", "FM 1", ...).
 func set_radio_text(text: String) -> void:
 	if _radio_button != null:
@@ -286,7 +298,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.4", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.5", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)
@@ -374,6 +386,8 @@ func refresh() -> void:
 			button.text = "%s  -  IN USE" % definition.name
 		elif GameState.owned.has(i):
 			button.text = "%s  -  OWNED  (tap to drive)" % definition.name
+		elif int(definition.price) <= 0:
+			button.text = "%s  -  FREE" % definition.name
 		else:
 			button.text = "%s  -  $%s" % [definition.name, _money(int(definition.price))]
 

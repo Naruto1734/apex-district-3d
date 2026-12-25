@@ -1,14 +1,21 @@
 extends RigidBody3D
 ## Arcade car controller for touch screens.
 ##
-## There is no vehicle scene: the collision shape, body and wheels are built
-## from code so the project has no binary assets.
+## There is no vehicle scene: the collision shape, sculpted body, wheels and
+## audio are built from code so the project has no binary 3D assets.
 ##
 ## Physics: a RigidBody3D with forces applied in _integrate_forces.
 ##   - engine / brake force along the car's forward axis
 ##   - lateral grip that simply removes sideways speed (less grip = drift)
 ##   - steering done by blending the body's Y angular velocity
 ## This gives a forgiving RWD/AWD-ish feel and strong handbrake drifts.
+##
+## Visuals: scripts/CarModel.gd builds a sculpted low-poly body per car (body
+## shell, dark glass, roof, carbon splitter/skirts/diffuser/mirrors/wing,
+## exhausts and separate low-beam, high-beam, brake and reverse lenses).
+## This file adds the clear-coat paint material, open-spoke wheels with
+## treaded tyres, ventilated brake rotors and coloured calipers, drift smoke,
+## the night headlight beam, nitro, damage and the audio controller.
 
 signal flip_hint
 
@@ -20,6 +27,8 @@ var is_upright := true
 var speed_kmh := 0.0
 var slip_speed := 0.0    # sideways speed in m/s
 var is_drifting := false
+var _drift_time := 0.0
+var _was_drifting := false
 var wheelspin := 0.0     # 0..1, rear wheel slip feedback
 
 # Nitro boost: meter 0..1, drains while boosting, recharges while not.
@@ -30,33 +39,31 @@ var damage := 0.0
 var rain_wet := false
 
 const WHEEL_RADIUS := 0.40
-const BODY_Y := 0.30                # chassis lift so the wheels show below the body
+const BODY_Y := 0.30
 const REVERSE_HOLD_SECONDS := 0.45  # brake must be held this long before reverse
 const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 
-# The Lamborghini (car 7) gets its own low-poly wedge body built in
-# _build_lambo(). The other cars share the generic box body and decals.
+const TEX = preload("res://scripts/TextureLibrary.gd")
+const CAR_MODEL = preload("res://scripts/CarModel.gd")
 
-var _wheels: Array = []        # wheel spin nodes (all four)
-var _front_hubs: Array = []    # steering nodes (front only)
-var _hub_info: Array = []      # {hub, side, front}: moved when the car body changes
+var _wheels: Array = []            # wheel spin nodes (all four)
+var _front_hubs: Array = []        # steering nodes (front only)
+var _hub_info: Array = []          # {hub, side, front}: moved when the car changes
 var _smoke: Array = []
 var _smoke_amount := 14
-var _brake_materials: Array = []  # rear lamp materials, brightened on brake
-var _cabin: MeshInstance3D
-var _cabin_mesh: BoxMesh
-var _stripe: MeshInstance3D
-var _stripe_mesh: BoxMesh
-var _spoiler: MeshInstance3D
-var _spoiler_mesh: BoxMesh
-var _front_lamps: Array = []
-var _rear_lamps: Array = []
+var _brake_materials: Array = []   # brake lamp materials, brightened on brake
+var _reverse_materials: Array = [] # reverse lamp materials, lit in reverse
+var _front_lamp_mats: Array = []   # low-beam lens materials
+var _high_beam_mats: Array = []    # high-beam lens materials
 var _rim_material: StandardMaterial3D
-var _lambo_root: Node3D
-
-const TEX = preload("res://scripts/TextureLibrary.gd")
+var _rotor_material: StandardMaterial3D
+var _caliper_material: StandardMaterial3D
+var _rim_nodes: Array = []
+var _model_root: Node3D
+var _model_info: Dictionary = {}
+var _model_index := -1
+var _glass_nodes: Array = []
 var _shape: CollisionShape3D
-var _body_mesh: MeshInstance3D
 var _paint: StandardMaterial3D
 var _grounded := false
 var _spin := 0.0
@@ -65,21 +72,15 @@ var _reverse_hold := 0.0
 var _spawn := Transform3D()
 var _last_safe := Transform3D()
 var _safe_timer := 0.0
+var _stuck_timer := 0.0
+var _last_pos := Vector3()
 var _flipped_time := 0.0
 var _flip_prompted := false
 var _cabin_hidden := false
-
-# Per-car decals: one 512 x 512 atlas gives each car its own front, rear and
-# side design. They use alpha where the garage paint shows through, so paint
-# only changes body colour. Lamps, grilles, trim and rims are never tinted.
-var _decal_material: StandardMaterial3D
-var _decal_front: MeshInstance3D
-var _decal_rear: MeshInstance3D
-var _decal_left: MeshInstance3D
-var _decal_right: MeshInstance3D
-var _front_lamp_mats: Array = []
 var _beam: SpotLight3D
 var _night_factor := 0.0
+var world = null
+var game = null
 var _beam_range := 28.0
 var audio = null
 
@@ -133,42 +134,30 @@ func _build_collision() -> void:
 
 
 func _build_body() -> void:
+	# Clear-coat metallic paint. The roughness map holds 0.52..1.0 values and
+	# the material uses 0.28, so the final gloss stays in the 0.14..0.28 range
+	# the spec asks for. The normal map adds subtle orange peel and recessed
+	# panel seams, tiled in object space by triplanar mapping on the sculpted
+	# body meshes (no UV stretching on the lofts).
 	_paint = StandardMaterial3D.new()
 	_paint.albedo_color = Color(0.8, 0.8, 0.85)
-	# PBR car paint: clearcoat metallic with orange-peel normal and roughness variation.
-	_paint.metallic = 0.9
-	_paint.roughness = 0.22
-	_paint.metallic_specular = 0.5
-	_paint.clearcoat = 1.0
-	_paint.clearcoat_roughness = 0.05
-	_paint.rim_enabled = true
-	_paint.rim = 0.28
-	_paint.rim_tint = 0.45
-	_paint.albedo_texture = TEX.car_panels()
-	_paint.normal_texture = TEX.car_paint_normal()
-	_paint.normal_scale = 0.6
+	_paint.metallic = 0.88
+	_paint.metallic_specular = 0.55
+	_paint.roughness = 0.28
 	_paint.roughness_texture = TEX.car_paint_roughness()
+	_paint.normal_enabled = true
+	_paint.normal_texture = TEX.car_paint_normal()
+	_paint.normal_scale = 0.45
+	_paint.uv1_triplanar = true
+	_paint.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	_paint.uv1_triplanar_sharpness = 4.0
+	_paint.clearcoat_enabled = true
+	_paint.clearcoat = 1.0
+	_paint.clearcoat_roughness = 0.04
+	_paint.rim_enabled = true
+	_paint.rim = 0.22
+	_paint.rim_tint = 0.35
 	_paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-
-	# Decal material shared by all four body decals. The atlas changes with
-	# the current car in apply_state().
-	_decal_material = StandardMaterial3D.new()
-	_decal_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_decal_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	_decal_material.roughness = 0.32
-	_decal_material.metallic = 0.15
-	_decal_material.metallic_specular = 0.5
-	_decal_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_decal_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_decal_material.render_priority = 1
-
-	_decal_front = _make_decal_node()
-	_decal_rear = _make_decal_node()
-	_decal_rear.rotation.y = PI
-	_decal_right = _make_decal_node()
-	_decal_right.rotation.y = -PI * 0.5
-	_decal_left = _make_decal_node()
-	_decal_left.rotation.y = PI * 0.5
 
 	# Single short-range headlight beam, enabled only at night.
 	_beam = SpotLight3D.new()
@@ -183,259 +172,48 @@ func _build_body() -> void:
 	_beam.visible = false
 	add_child(_beam)
 
-	# Chassis.
-	_body_mesh = MeshInstance3D.new()
-	var chassis := BoxMesh.new()
-	chassis.size = Vector3(1.9, 0.75, 4.2)
-	_body_mesh.mesh = chassis
-	_body_mesh.material_override = _paint
-	_body_mesh.position.y = BODY_Y
-	add_child(_body_mesh)
-
-	# Cabin with a glass texture: tint, sky reflection and a dark frame.
-	_cabin = MeshInstance3D.new()
-	_cabin_mesh = BoxMesh.new()
-	_cabin_mesh.size = Vector3(1.55, 0.55, 1.9)
-	_cabin.mesh = _cabin_mesh
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.72, 0.80, 0.92)
-	glass.albedo_texture = TEX.car_glass()
-	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	glass.metallic = 0.1
-	glass.roughness = 0.05
-	glass.rim_enabled = true
-	glass.rim = 0.75
-	glass.rim_tint = 0.5
-	_cabin.material_override = glass
-	_cabin.position = Vector3(0.0, 0.62, -0.15)
-	add_child(_cabin)
-
-	# Two front headlights, only for orientation while driving.
-	for side in [-1.0, 1.0]:
-		var light := MeshInstance3D.new()
-		var light_mesh := BoxMesh.new()
-		light_mesh.size = Vector3(0.35, 0.14, 0.08)
-		light.mesh = light_mesh
-		var glow := StandardMaterial3D.new()
-		glow.albedo_color = Color(1.0, 0.97, 0.86)
-		glow.emission_enabled = true
-		glow.emission = Color(1.0, 0.95, 0.7)
-		glow.emission_energy_multiplier = 0.7
-		glow.emission_texture = TEX.light_mask_head()
-		light.material_override = glow
-		light.position = Vector3(side * 0.62, 0.05, -2.08)
-		light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(light)
-		_front_lamp_mats.append(glow)
-		_front_lamps.append({"node": light, "side": side})
-
-	# Two rear lamps. They glow dim red, go bright red on BRAKE, and turn white
-	# when the car reverses, so the driver always sees what the car is doing.
-	for side in [-1.0, 1.0]:
-		var lamp := MeshInstance3D.new()
-		var lamp_mesh := BoxMesh.new()
-		lamp_mesh.size = Vector3(0.52, 0.18, 0.08)
-		lamp.mesh = lamp_mesh
-		var lamp_mat := StandardMaterial3D.new()
-		lamp_mat.albedo_color = Color(0.45, 0.06, 0.05)
-		lamp_mat.roughness = 0.35
-		lamp_mat.emission_enabled = true
-		lamp_mat.emission = Color(1.0, 0.12, 0.08)
-		lamp_mat.emission_energy_multiplier = 0.45
-		lamp_mat.emission_texture = TEX.light_mask_tail()
-		lamp.material_override = lamp_mat
-		lamp.position = Vector3(side * 0.62, 0.10, 2.12)
-		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(lamp)
-		_brake_materials.append(lamp_mat)
-		_rear_lamps.append({"node": lamp, "side": side})
-
-	# Racing stripe along the hood and trunk. The colour comes from the car.
-	_stripe = MeshInstance3D.new()
-	_stripe_mesh = BoxMesh.new()
-	_stripe_mesh.size = Vector3(0.34, 0.02, 4.2)
-	_stripe.mesh = _stripe_mesh
-	var stripe_mat := StandardMaterial3D.new()
-	stripe_mat.roughness = 0.35
-	stripe_mat.metallic = 0.3
-	_stripe.material_override = stripe_mat
-	_stripe.position = Vector3(0.0, 0.44, 0.0)
-	_stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_stripe)
-
-	# Low lip spoiler on the trunk, shown only on cars that have one.
-	_spoiler = MeshInstance3D.new()
-	_spoiler_mesh = BoxMesh.new()
-	_spoiler_mesh.size = Vector3(1.6, 0.10, 0.36)
-	_spoiler.mesh = _spoiler_mesh
-	var spoiler_mat := StandardMaterial3D.new()
-	spoiler_mat.albedo_color = Color(0.09, 0.09, 0.11)
-	spoiler_mat.albedo_texture = TEX.carbon_fiber()
-	spoiler_mat.normal_texture = TEX.carbon_fiber_normal()
-	spoiler_mat.roughness_texture = TEX.carbon_fiber_roughness()
-	spoiler_mat.uv1_scale = Vector3(3.0, 3.0, 1.0)
-	spoiler_mat.roughness = 0.45
-	_spoiler.material_override = spoiler_mat
-	_spoiler.position = Vector3(0.0, 0.95, 1.9)
-	_spoiler.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_spoiler)
-
-	_build_lambo()
-
-
-## Low-poly Lamborghini Aventador body: a wedge lofted from cross sections
-## along the car length, a dark glass cabin, side intake scoops, front
-## splitter, rear diffuser and a rear wing. Wheels, physics and camera stay
-## on the shared car, so handling is unchanged.
-func _build_lambo() -> void:
-	_lambo_root = Node3D.new()
-	_lambo_root.visible = false
-	add_child(_lambo_root)
-
-	# Solid glossy yellow paint. The garage paint does not change it.
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(1.0, 0.80, 0.04)
-	body_mat.metallic = 0.4
-	body_mat.roughness = 0.25
-	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# Flat panels: skip received shadows to avoid self-shadow dither noise.
-	# The body still casts its shadow on the road.
-	body_mat.disable_receive_shadows = true
-
-	# Dark glass for the windows.
-	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.05, 0.07, 0.10, 0.6)
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.roughness = 0.1
-	glass_mat.metallic = 0.2
-	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	# Matte dark trim for intakes, splitter, diffuser and wing.
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.035, 0.035, 0.04)
-	trim_mat.albedo_texture = TEX.carbon_fiber()
-	trim_mat.normal_texture = TEX.carbon_fiber_normal()
-	trim_mat.roughness_texture = TEX.carbon_fiber_roughness()
-	trim_mat.uv1_scale = Vector3(4.0, 4.0, 1.0)
-	trim_mat.roughness = 0.65
-	trim_mat.metallic = 0.1
-	trim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	trim_mat.disable_receive_shadows = true
-
-	# Body wedge: [z, top y, top half-width, bottom half-width, bottom y].
-	# The nose is at -Z, the tail at +Z. The ground is at y = -0.40.
-	# The sides are vertical (same top and bottom half-width) so the flat
-	# panels stay free of shadow acne.
-	var body_slices: Array = [
-		[-2.36, -0.08, 0.64, 0.64, -0.16],
-		[-2.05, 0.02, 0.86, 0.86, -0.24],
-		[-1.40, 0.14, 1.00, 1.00, -0.27],
-		[-1.00, 0.26, 1.00, 1.00, -0.28],
-		[-0.55, 0.33, 1.00, 1.00, -0.28],
-		[0.35, 0.38, 1.00, 1.00, -0.28],
-		[1.10, 0.43, 1.00, 1.00, -0.26],
-		[1.95, 0.50, 1.00, 1.00, -0.18],
-		[2.36, 0.42, 0.98, 0.98, -0.08],
-	]
-	_add_lambo_mesh(_lambo_root, _loft_mesh(body_slices), body_mat)
-
-	# Glass cabin: angled windshield, flat low roof, sloped rear engine deck.
-	var glass_slices: Array = [
-		[-1.05, 0.28, 0.85, 0.85, 0.18],
-		[-0.55, 0.52, 0.74, 0.90, 0.18],
-		[-0.18, 0.72, 0.62, 0.92, 0.18],
-		[0.62, 0.72, 0.60, 0.92, 0.18],
-		[1.05, 0.61, 0.66, 0.90, 0.18],
-		[1.62, 0.49, 0.76, 0.88, 0.18],
-	]
-	# Glass does not cast shadows (less self-shadow noise on the body).
-	var glass_node := _add_lambo_mesh(_lambo_root, _loft_mesh(glass_slices), glass_mat)
-	glass_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	# Dark cabin floor just above the body top, so the yellow body does not
-	# show through the translucent glass. z and y follow the body top line.
-	var floor_slices: Array = [
-		[-1.02, 0.28], [-0.55, 0.35], [0.35, 0.40], [1.10, 0.45], [1.58, 0.50],
-	]
-	var cabin_floor: Array = []
-	for i in floor_slices.size() - 1:
-		var fa: Array = floor_slices[i]
-		var fb: Array = floor_slices[i + 1]
-		var faz := float(fa[0])
-		var fay := float(fa[1])
-		var fbz := float(fb[0])
-		var fby := float(fb[1])
-		var f_inside := Vector3(0.0, minf(fay, fby) - 0.15, (faz + fbz) * 0.5)
-		cabin_floor.append([
-			Vector3(-0.84, fay, faz), Vector3(0.84, fay, faz),
-			Vector3(0.84, fby, fbz), Vector3(-0.84, fby, fbz), f_inside,
-		])
-	_add_lambo_mesh(_lambo_root, _quads_mesh(cabin_floor), trim_mat)
-
-	# Yellow roof panel on top of the glass roof.
-	_add_lambo_box(_lambo_root, Vector3(1.26, 0.03, 0.80), Vector3(0.0, 0.725, 0.22), body_mat)
-
-	# Side intake scoops behind the doors, one on each side.
-	var intake_quads: Array = []
-	for side in [-1.0, 1.0]:
-		var x: float = side * 1.035
-		intake_quads.append([
-			Vector3(x, -0.10, 0.38), Vector3(x, 0.24, 0.38),
-			Vector3(x, 0.36, 1.18), Vector3(x, -0.12, 1.18),
-			Vector3(0.0, 0.10, 0.78),
-		])
-	_add_lambo_mesh(_lambo_root, _quads_mesh(intake_quads), trim_mat)
-
-	# Front splitter, rear diffuser with fins, rear wing on two posts.
-	_add_lambo_box(_lambo_root, Vector3(1.62, 0.035, 0.40), Vector3(0.0, -0.27, -2.22), trim_mat)
-	_add_lambo_box(_lambo_root, Vector3(1.52, 0.14, 0.20), Vector3(0.0, -0.12, 2.30), trim_mat)
-	for fx in [-0.55, -0.18, 0.18, 0.55]:
-		_add_lambo_box(_lambo_root, Vector3(0.03, 0.16, 0.28), Vector3(fx, -0.13, 2.34), trim_mat)
-	for side in [-1.0, 1.0]:
-		_add_lambo_box(_lambo_root, Vector3(0.05, 0.20, 0.12), Vector3(side * 0.60, 0.54, 2.14), trim_mat)
-	_add_lambo_box(_lambo_root, Vector3(1.74, 0.04, 0.38), Vector3(0.0, 0.66, 2.20), trim_mat, -0.08)
-
-	# Headlight and tail light bars. They join the shared lamp lists, so the
-	# night beam and the brake glow still work.
-	for side in [-1.0, 1.0]:
-		var head_mat := StandardMaterial3D.new()
-		head_mat.albedo_color = Color(1.0, 0.97, 0.86)
-		head_mat.emission_enabled = true
-		head_mat.emission = Color(1.0, 0.95, 0.7)
-		head_mat.emission_energy_multiplier = 0.7
-		head_mat.emission_texture = TEX.light_mask_head()
-		var head := _add_lambo_box(_lambo_root, Vector3(0.30, 0.035, 0.14), Vector3(side * 0.56, 0.035, -2.02), head_mat, -0.30)
-		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_front_lamp_mats.append(head_mat)
-
-		var tail_mat := StandardMaterial3D.new()
-		tail_mat.albedo_color = Color(0.45, 0.06, 0.05)
-		tail_mat.roughness = 0.35
-		tail_mat.emission_enabled = true
-		tail_mat.emission = Color(1.0, 0.12, 0.08)
-		tail_mat.emission_energy_multiplier = 0.45
-		tail_mat.emission_texture = TEX.light_mask_tail()
-		var tail := _add_lambo_box(_lambo_root, Vector3(0.40, 0.06, 0.03), Vector3(side * 0.50, 0.30, 2.36), tail_mat)
-		tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_brake_materials.append(tail_mat)
-
 
 func _build_wheels() -> void:
 	var tyre := StandardMaterial3D.new()
-	# Dark rubber with a tread texture. The texture is small and shared by all
-	# four wheels.
-	tyre.albedo_color = Color(0.10, 0.10, 0.11)
+	# Dark rubber with a treaded albedo and roughness map.
+	tyre.albedo_color = Color(0.085, 0.085, 0.095)
 	tyre.albedo_texture = TEX.tyre()
 	tyre.roughness_texture = TEX.tyre()
-	tyre.roughness = 0.9
+	tyre.roughness = 0.88
+	tyre.metallic = 0.0
+	tyre.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	# Light metal rim with a five-spoke texture on the cylinder caps.
+	# Alloy rim: open spokes and rim ring, tinted per car in apply_state().
 	_rim_material = StandardMaterial3D.new()
 	_rim_material.albedo_color = Color(0.85, 0.87, 0.90)
-	_rim_material.albedo_texture = TEX.rim()
-	_rim_material.roughness_texture = TEX.rim()
-	_rim_material.metallic = 0.85
-	_rim_material.roughness = 0.3
+	_rim_material.metallic = 0.88
+	_rim_material.roughness = 0.28
+	_rim_material.metallic_specular = 0.6
+	_rim_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	# Ventilated brake rotor: drilled, machined disc on the spinning hub.
+	_rotor_material = StandardMaterial3D.new()
+	_rotor_material.albedo_color = Color(1.0, 1.0, 1.0)
+	_rotor_material.albedo_texture = TEX.brake_rotor()
+	_rotor_material.metallic = 0.85
+	_rotor_material.roughness = 0.34
+	_rotor_material.metallic_specular = 0.5
+	_rotor_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+	# Coloured caliper, fixed to the steering hub behind the spokes.
+	_caliper_material = StandardMaterial3D.new()
+	_caliper_material.albedo_color = Color(0.85, 0.12, 0.10)
+	_caliper_material.metallic = 0.6
+	_caliper_material.roughness = 0.32
+
+	var tyre_mesh := _tyre_mesh()
+	var spec: Dictionary = CAR_MODEL.spec(clampi(GameState.current_car, 0, 7))
+	var rim_mesh := _rim_mesh(int(spec.get("spokes", 5)))
+	var rotor_mesh := CylinderMesh.new()
+	rotor_mesh.top_radius = 0.205
+	rotor_mesh.bottom_radius = 0.205
+	rotor_mesh.height = 0.035
+	rotor_mesh.radial_segments = 18
 
 	var positions := [
 		Vector3(-0.95, 0.0, -1.35),  # front left
@@ -456,47 +234,40 @@ func _build_wheels() -> void:
 			_front_hubs.append(hub)
 		_hub_info.append({"hub": hub, "side": side, "front": is_front})
 
-		# Spin node.
+		# Spin node: tyre, rim, rotor.
 		var spin_node := Node3D.new()
 		hub.add_child(spin_node)
 		_wheels.append(spin_node)
 
 		var wheel := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = WHEEL_RADIUS
-		cylinder.bottom_radius = WHEEL_RADIUS
-		cylinder.height = 0.28
-		cylinder.radial_segments = 16
-		wheel.mesh = cylinder
+		wheel.mesh = tyre_mesh
 		wheel.material_override = tyre
-		wheel.rotation.z = PI * 0.5  # lay the cylinder on its side
 		wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(wheel)
 
-		# Rim disc, slightly wider than the tyre so the spokes show on both sides.
 		var rim := MeshInstance3D.new()
-		var rim_mesh := CylinderMesh.new()
-		rim_mesh.top_radius = 0.26
-		rim_mesh.bottom_radius = 0.26
-		rim_mesh.height = 0.30
-		rim_mesh.radial_segments = 16
 		rim.mesh = rim_mesh
 		rim.material_override = _rim_material
-		rim.rotation.z = PI * 0.5
 		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(rim)
+		_rim_nodes.append(rim)
 
-		# Colored brake caliper visible behind the spokes.
+		var rotor := MeshInstance3D.new()
+		rotor.mesh = rotor_mesh
+		rotor.material_override = _rotor_material
+		rotor.rotation.z = PI * 0.5  # lay the disc on the wheel axle
+		rotor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spin_node.add_child(rotor)
+
+		# Coloured caliper behind the spokes, on the non-spinning hub.
 		var caliper := MeshInstance3D.new()
 		var caliper_mesh := BoxMesh.new()
-		caliper_mesh.size = Vector3(0.12, 0.18, 0.16)
+		caliper_mesh.size = Vector3(0.22, 0.115, 0.17)
 		caliper.mesh = caliper_mesh
-		var caliper_mat := StandardMaterial3D.new()
-		caliper_mat.albedo_color = Color(0.85, 0.12, 0.10)
-		caliper_mat.metallic = 0.6
-		caliper_mat.roughness = 0.35
-		caliper.material_override = caliper_mat
-		caliper.position = Vector3(0.0, -0.05, 0.0)
+		caliper.material_override = _caliper_material
+		caliper.position = Vector3(0.0, 0.135, 0.03)
+		caliper.rotation.x = -0.35
+		caliper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		hub.add_child(caliper)
 
 		# Tyre smoke, rear wheels only.
@@ -540,241 +311,164 @@ func _build_wheels() -> void:
 			_smoke.append(smoke)
 
 
-## One MeshInstance3D for a body decal, with the shared decal material.
-func _make_decal_node() -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.material_override = _decal_material
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.visible = true
-	add_child(node)
-	return node
-
-
-## Flat quad in local XY, facing -Z, with UVs inside one atlas quadrant.
-func _decal_quad_mesh(rect: Rect2, w: float, h: float) -> ArrayMesh:
-	var hw := w * 0.5
-	var hh := h * 0.5
-	var u0 := rect.position.x
-	var v0 := rect.position.y
-	var u1 := rect.end.x
-	var v1 := rect.end.y
-	var verts := PackedVector3Array([
-		Vector3(-hw, hh, 0.0), Vector3(hw, hh, 0.0), Vector3(hw, -hh, 0.0),
-		Vector3(-hw, hh, 0.0), Vector3(hw, -hh, 0.0), Vector3(-hw, -hh, 0.0),
-	])
-	var uvs := PackedVector2Array([
-		Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1),
-		Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1),
-	])
-	var normals := PackedVector3Array([
-		Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1),
-		Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1),
-	])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-## Append one flat-shaded quad (a, b, c, d) to a SurfaceTool. The normal
-## faces away from `inside`, so each face is lit on its outer side.
-func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3) -> void:
-	# Right-hand normal of the vertex order a, b, c.
-	var n := (b - a).cross(c - a).normalized()
-	var n_out: bool = n.dot((a + b + c + d) * 0.25 - inside) > 0.0
-	if n_out:
-		# The order is counter-clockwise seen from outside. Godot draws
-		# clockwise faces as front faces, so swap two corners.
-		var t := b
-		b = d
-		d = t
-	else:
-		n = -n
-	for p in [a, b, c, a, c, d]:
-		st.set_normal(n)
-		st.add_vertex(p)
-
-
-## Build one flat-shaded mesh from a list of [a, b, c, d, inside] quads.
-func _quads_mesh(quads: Array) -> ArrayMesh:
+## Treaded tyre mesh: an open cylinder wall (tread) plus two sidewall rings.
+## The wheel is hollow, so the brake rotor and caliper show through the spokes.
+func _tyre_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for q in quads:
-		_add_quad(st, q[0], q[1], q[2], q[3], q[4])
+	var segments := 20
+	var half_w := 0.135
+	var outer := WHEEL_RADIUS
+	var inner := 0.25
+	# Tread band with UVs that repeat the tread texture around the wheel.
+	for i in segments:
+		var u0 := float(i) / float(segments)
+		var u1 := float(i + 1) / float(segments)
+		var a0 := TAU * u0
+		var a1 := TAU * u1
+		var n0 := Vector3(0.0, cos(a0), sin(a0))
+		var n1 := Vector3(0.0, cos(a1), sin(a1))
+		var p00 := n0 * outer + Vector3(-half_w, 0.0, 0.0)
+		var p01 := n0 * outer + Vector3(half_w, 0.0, 0.0)
+		var p10 := n1 * outer + Vector3(-half_w, 0.0, 0.0)
+		var p11 := n1 * outer + Vector3(half_w, 0.0, 0.0)
+		_tyre_tri(st, p00, p10, p11, n0, Vector2(u0 * 6.0, 0.0), Vector2(u1 * 6.0, 0.0), Vector2(u1 * 6.0, 1.0))
+		_tyre_tri(st, p00, p11, p01, n0, Vector2(u0 * 6.0, 0.0), Vector2(u1 * 6.0, 1.0), Vector2(u0 * 6.0, 1.0))
+	# Sidewall rings on both sides (plain rubber UV spot).
+	for side in [-1.0, 1.0]:
+		var x: float = float(side) * half_w
+		for i in segments:
+			var a0 := TAU * float(i) / float(segments)
+			var a1 := TAU * float(i + 1) / float(segments)
+			var i0 := Vector3(x, cos(a0) * inner, sin(a0) * inner)
+			var i1 := Vector3(x, cos(a1) * inner, sin(a1) * inner)
+			var o0 := Vector3(x, cos(a0) * outer, sin(a0) * outer)
+			var o1 := Vector3(x, cos(a1) * outer, sin(a1) * outer)
+			var n := Vector3(float(side), 0.0, 0.0)
+			_tyre_tri(st, i0, o0, o1, n, Vector2(0.05, 0.5), Vector2(0.05, 0.5), Vector2(0.05, 0.5))
+			_tyre_tri(st, i0, o1, i1, n, Vector2(0.05, 0.5), Vector2(0.05, 0.5), Vector2(0.05, 0.5))
 	return st.commit()
 
 
-## Loft a closed low-poly hull from cross sections [z, top y, top half-width,
-## bottom half-width, bottom y]. Each slice is a trapezoid; neighbours are
-## joined by flat quads, plus a front cap and a rear cap.
-func _loft_mesh(slices: Array) -> ArrayMesh:
-	var quads: Array = []
-	for i in slices.size() - 1:
-		var a: Array = slices[i]
-		var b: Array = slices[i + 1]
-		var az := float(a[0])
-		var ay_t := float(a[1])
-		var aw_t := float(a[2])
-		var aw_b := float(a[3])
-		var ay_b := float(a[4])
-		var bz := float(b[0])
-		var by_t := float(b[1])
-		var bw_t := float(b[2])
-		var bw_b := float(b[3])
-		var by_b := float(b[4])
-		var a_tl := Vector3(-aw_t, ay_t, az)
-		var a_tr := Vector3(aw_t, ay_t, az)
-		var a_br := Vector3(aw_b, ay_b, az)
-		var a_bl := Vector3(-aw_b, ay_b, az)
-		var b_tl := Vector3(-bw_t, by_t, bz)
-		var b_tr := Vector3(bw_t, by_t, bz)
-		var b_br := Vector3(bw_b, by_b, bz)
-		var b_bl := Vector3(-bw_b, by_b, bz)
-		var inside := Vector3(0.0, (ay_t + ay_b + by_t + by_b) * 0.25, (az + bz) * 0.5)
-		quads.append([a_tl, a_tr, b_tr, b_tl, inside])  # top
-		quads.append([a_br, a_bl, b_bl, b_br, inside])  # bottom
-		quads.append([a_bl, a_tl, b_tl, b_bl, inside])  # left (-X)
-		quads.append([a_tr, a_br, b_br, b_tr, inside])  # right (+X)
-	# Front and rear caps.
-	var f: Array = slices[0]
-	var fz := float(f[0])
-	var f_t := float(f[1])
-	var f_wt := float(f[2])
-	var f_wb := float(f[3])
-	var f_b := float(f[4])
-	var f_inside := Vector3(0.0, (f_t + f_b) * 0.5, fz + 0.3)
-	quads.append([Vector3(-f_wt, f_t, fz), Vector3(-f_wb, f_b, fz), Vector3(f_wb, f_b, fz), Vector3(f_wt, f_t, fz), f_inside])
-	var l: Array = slices[slices.size() - 1]
-	var lz := float(l[0])
-	var l_t := float(l[1])
-	var l_wt := float(l[2])
-	var l_wb := float(l[3])
-	var l_b := float(l[4])
-	var l_inside := Vector3(0.0, (l_t + l_b) * 0.5, lz - 0.3)
-	quads.append([Vector3(l_wt, l_t, lz), Vector3(l_wb, l_b, lz), Vector3(-l_wb, l_b, lz), Vector3(-l_wt, l_t, lz), l_inside])
-	return _quads_mesh(quads)
+func _tyre_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3, ua: Vector2, ub: Vector2, uc: Vector2) -> void:
+	# Front-facing in Godot means (b - a) x (c - a) points against the normal,
+	# so swap b and c when the winding points outward.
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		var t := b
+		b = c
+		c = t
+		var tu := ub
+		ub = uc
+		uc = tu
+	for item in [[a, ua], [b, ub], [c, uc]]:
+		st.set_normal(normal)
+		st.set_uv(item[1])
+		st.add_vertex(item[0])
 
 
-## Add a flat-shaded mesh to the Lamborghini body group.
-func _add_lambo_mesh(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = mat
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	parent.add_child(node)
-	return node
+## Open-spoke alloy rim face on both sides, plus nothing in the middle: the
+## rotor sits inside the hollow tyre and shows through the gaps.
+func _rim_mesh(spokes: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := 18
+	var face_x := 0.146
+	var ring_in := 0.21
+	var ring_out := 0.26
+	var hub_r := 0.07
+	for side in [-1.0, 1.0]:
+		var x: float = float(side) * face_x
+		var normal := Vector3(float(side), 0.0, 0.0)
+		# Outer rim ring (annulus).
+		for i in segments:
+			var a0 := TAU * float(i) / float(segments)
+			var a1 := TAU * float(i + 1) / float(segments)
+			var i0 := Vector3(x, cos(a0) * ring_in, sin(a0) * ring_in)
+			var i1 := Vector3(x, cos(a1) * ring_in, sin(a1) * ring_in)
+			var o0 := Vector3(x, cos(a0) * ring_out, sin(a0) * ring_out)
+			var o1 := Vector3(x, cos(a1) * ring_out, sin(a1) * ring_out)
+			_tyre_tri(st, i0, o0, o1, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+			_tyre_tri(st, i0, o1, i1, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+		# Hub disc.
+		var centre := Vector3(x, 0.0, 0.0)
+		for i in segments:
+			var a0 := TAU * float(i) / float(segments)
+			var a1 := TAU * float(i + 1) / float(segments)
+			var h0 := Vector3(x, cos(a0) * hub_r, sin(a0) * hub_r)
+			var h1 := Vector3(x, cos(a1) * hub_r, sin(a1) * hub_r)
+			_tyre_tri(st, centre, h0, h1, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+		# Spokes from the hub out to the ring.
+		for k in spokes:
+			var ang := TAU * float(k) / float(spokes)
+			var dir := Vector2(cos(ang), sin(ang))
+			var tan := Vector2(-sin(ang), cos(ang))
+			var r0 := 0.055
+			var r1 := 0.215
+			var w0 := 0.026
+			var w1 := 0.034
+			var p0 := Vector3(x, dir.x * r0 + tan.x * w0, dir.y * r0 + tan.y * w0)
+			var p1 := Vector3(x, dir.x * r1 + tan.x * w1, dir.y * r1 + tan.y * w1)
+			var p2 := Vector3(x, dir.x * r1 - tan.x * w1, dir.y * r1 - tan.y * w1)
+			var p3 := Vector3(x, dir.x * r0 - tan.x * w0, dir.y * r0 - tan.y * w0)
+			_tyre_tri(st, p0, p1, p2, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+			_tyre_tri(st, p0, p2, p3, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+	return st.commit()
 
 
-## Add a simple box part to the Lamborghini body group.
-func _add_lambo_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, rot_x: float = 0.0) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	node.mesh = box
-	node.material_override = mat
-	node.position = pos
-	node.rotation.x = rot_x
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	parent.add_child(node)
-	return node
+func _apply_wheel_style(index: int) -> void:
+	var spec: Dictionary = CAR_MODEL.spec(index)
+	var mesh := _rim_mesh(int(spec.get("spokes", 5)))
+	for node in _rim_nodes:
+		(node as MeshInstance3D).mesh = mesh
+	_caliper_material.albedo_color = spec.get("caliper", Color(0.85, 0.12, 0.10))
 
 
-## Re-read cash upgrades and paint. Called when the garage changes something.
+## Re-read cash, upgrades, paint and car choice. Called when the garage changes.
 func apply_state() -> void:
 	stats = GameState.get_stats()
 	var index := clampi(GameState.current_car, 0, GameState.cars.size() - 1)
+	var spec: Dictionary = CAR_MODEL.spec(index)
 	var size: Vector3 = stats.body_size
 	if _shape != null and _shape.shape is BoxShape3D:
 		_shape.shape.size = Vector3(size.x, 0.8, size.z)
-	if _body_mesh != null:
-		_body_mesh.material_override.albedo_color = stats.color
-		var mesh := _body_mesh.mesh as BoxMesh
-		if mesh != null:
-			mesh.size = Vector3(size.x, size.y, size.z)
-		_body_mesh.position.y = BODY_Y
-	var top: float = BODY_Y + size.y * 0.5
 
-	# Per-car decal atlas and mesh sizes. Paint only touches the body above.
-	if _decal_material != null:
-		var atlas: ImageTexture = TEX.car_atlas(index)
-		_decal_material.albedo_texture = atlas
-		var face_h: float = size.y * 0.94
-		if _decal_front != null:
-			_decal_front.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "front"), size.x * 0.99, face_h)
-			_decal_front.position = Vector3(0.0, BODY_Y, -(size.z * 0.5 + 0.008))
-		if _decal_rear != null:
-			_decal_rear.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "rear"), size.x * 0.99, face_h)
-			_decal_rear.position = Vector3(0.0, BODY_Y, size.z * 0.5 + 0.008)
-		if _decal_right != null:
-			_decal_right.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "side"), size.z * 0.99, face_h)
-			_decal_right.position = Vector3(size.x * 0.5 + 0.008, BODY_Y, 0.0)
-		if _decal_left != null:
-			_decal_left.mesh = _decal_quad_mesh(TEX.car_quadrant(index, "side"), size.z * 0.99, face_h)
-			_decal_left.position = Vector3(-(size.x * 0.5 + 0.008), BODY_Y, 0.0)
+	# Paint: factory colour, or the garage paint when one is chosen.
+	if _paint != null:
+		_paint.albedo_color = stats.get("color", Color(0.8, 0.8, 0.85))
 
-	# Cabin shape and position give each car its own silhouette.
-	var cabin_size: Vector3 = stats.get("cabin_size", Vector3(1.55, 0.55, 1.9))
-	if _cabin_mesh != null:
-		_cabin_mesh.size = cabin_size
-		_cabin.position = Vector3(0.0, top + cabin_size.y * 0.5 - 0.06, float(stats.get("cabin_z", -0.15)))
+	# Rebuild the sculpted body only when the car changes.
+	if _model_root == null or index != _model_index:
+		if _model_root != null:
+			_model_root.queue_free()
+		_model_info = CAR_MODEL.build(index, _paint)
+		_model_root = _model_info.root
+		_model_index = index
+		add_child(_model_root)
+		_glass_nodes = _model_info.glass
+		_brake_materials = _model_info.brake
+		_reverse_materials = _model_info.reverse
+		_front_lamp_mats = _model_info.low
+		_high_beam_mats = _model_info.high
+		_apply_wheel_style(index)
+	for node in _glass_nodes:
+		(node as Node3D).visible = not _cabin_hidden
+	set_night(_night_factor)
 
-	if _stripe_mesh != null:
-		_stripe_mesh.size = Vector3(maxf(0.28, size.x * 0.17), 0.02, size.z - 0.10)
-		_stripe.position = Vector3(0.0, top + 0.008, 0.0)
-		var stripe_mat := _stripe.material_override as StandardMaterial3D
-		if stripe_mat != null:
-			stripe_mat.albedo_color = stats.get("stripe", Color(0.95, 0.95, 0.97))
+	var body: Array = spec.body
+	var nose_z := float(body[0][0])
+	# Headlight beam sits just behind the nose.
+	if _beam != null:
+		_beam.position = Vector3(0.0, 0.42, nose_z - 0.02)
+		_beam.spot_range = _beam_range
 
-	if _spoiler != null:
-		_spoiler.visible = bool(stats.get("spoiler", false))
-		_spoiler_mesh.size = Vector3(size.x * 0.86, 0.10, 0.36)
-		_spoiler.position = Vector3(0.0, top + 0.06, size.z * 0.5 - 0.22)
-
-	for info in _front_lamps:
-		var node: MeshInstance3D = info.node
-		node.position = Vector3(float(info.side) * (size.x * 0.5 - 0.30), top - 0.24, -(size.z * 0.5 + 0.01))
-	for info in _rear_lamps:
-		var node: MeshInstance3D = info.node
-		node.position = Vector3(float(info.side) * (size.x * 0.5 - 0.32), top - 0.22, size.z * 0.5 + 0.01)
-
+	# Wheels: hub positions from the model spec, rim colour from the roster.
 	for info in _hub_info:
 		var hub: Node3D = info.hub
-		var x: float = float(info.side) * (size.x * 0.5 - 0.03)
-		var z: float = -(size.z * 0.5 - 0.72) if bool(info.front) else (size.z * 0.5 - 0.72)
+		var x: float = float(info.side) * float(spec.wheel_x)
+		var z: float = float(spec.axle_front) if bool(info.front) else float(spec.axle_rear)
 		hub.position = Vector3(x, 0.0, z)
-
 	if _rim_material != null:
-		_rim_material.albedo_texture = TEX.car_rim(index)
 		_rim_material.albedo_color = stats.get("rim", Color(0.85, 0.87, 0.90))
-
-	# The Lamborghini has its own wedge body; hide the generic box parts for it.
-	var is_photo := String(stats.get("custom_body", "")) != ""
-	if _lambo_root != null:
-		_lambo_root.visible = is_photo
-	if _body_mesh != null:
-		_body_mesh.visible = not is_photo
-	if _cabin != null:
-		_cabin.visible = (not is_photo) and not _cabin_hidden
-	if _stripe != null:
-		_stripe.visible = not is_photo
-	if _spoiler != null:
-		_spoiler.visible = (not is_photo) and bool(stats.get("spoiler", false))
-	if _decal_front != null:
-		_decal_front.visible = not is_photo
-	if _decal_rear != null:
-		_decal_rear.visible = not is_photo
-	if _decal_left != null:
-		_decal_left.visible = not is_photo
-	if _decal_right != null:
-		_decal_right.visible = not is_photo
-	for info in _front_lamps:
-		(info.node as Node3D).visible = not is_photo
-	for info in _rear_lamps:
-		(info.node as Node3D).visible = not is_photo
 
 
 ## Collision damage: only hard impacts on walls, crates, traffic and hard
@@ -793,6 +487,7 @@ func _apply_contact_damage(state: PhysicsDirectBodyState3D) -> void:
 	if worst > 0.0:
 		damage = clampf(damage + worst, 0.0, 1.0)
 
+
 ## Graphics preset hook: length of the short-range headlight beam.
 func set_beam_range(range_m: float) -> void:
 	_beam_range = maxf(range_m, 8.0)
@@ -800,7 +495,8 @@ func set_beam_range(range_m: float) -> void:
 		_beam.spot_range = _beam_range
 
 
-## Day-night hook: glow the headlights and turn on one short-range beam.
+## Day-night hook: low beams always glow, high beams and the beam come on at
+## night. Each lamp group uses its own lens material and emission mask.
 func set_night(factor: float) -> void:
 	_night_factor = clampf(factor, 0.0, 1.0)
 	if _beam != null:
@@ -810,7 +506,11 @@ func set_night(factor: float) -> void:
 	for mat in _front_lamp_mats:
 		var lamp_mat := mat as StandardMaterial3D
 		if lamp_mat != null:
-			lamp_mat.emission_energy_multiplier = 0.7 + 2.8 * _night_factor
+			lamp_mat.emission_energy_multiplier = 0.85 + 2.0 * _night_factor
+	for mat in _high_beam_mats:
+		var high_mat := mat as StandardMaterial3D
+		if high_mat != null:
+			high_mat.emission_energy_multiplier = 2.8 * _night_factor
 
 
 ## Graphics preset hook: fewer smoke puffs on low settings (0 turns smoke off).
@@ -842,6 +542,27 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var lateral_speed := velocity.dot(right)
 
 	_grounded = _probe_wheels(state)
+
+	# Ground clamp: never let the chassis sink below the terrain surface. Use the
+	# physics collider under the car (raycast) so the car sits on the actual
+	# ground, not on a high-res height spike at a cliff edge.
+	var gh: float = -1e9
+	var space_state := state.get_space_state()
+	if space_state != null:
+		var from := state.transform.origin + Vector3(0.0, 5.0, 0.0)
+		var to := state.transform.origin + Vector3(0.0, -50.0, 0.0)
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
+		var hit := space_state.intersect_ray(q)
+		if not hit.is_empty():
+			gh = float(hit.position.y)
+	if gh < -1e8 and world != null and world.has_method("height_at"):
+		# Fallback to the world height field when no collider is hit.
+		gh = float(world.height_at(state.transform.origin.x, state.transform.origin.z))
+	if gh > -1e8:
+		if state.transform.origin.y < gh + 0.35:
+			state.transform.origin.y = gh + 0.4
+			if state.linear_velocity.y < 0.0:
+				state.linear_velocity.y = 0.0
 
 	var throttle: float = Controls.throttle if controls_enabled else 0.0
 	var brake: float = Controls.brake if controls_enabled else 0.0
@@ -1003,6 +724,39 @@ func _physics_process(delta: float) -> void:
 	_update_lamps(rolling)
 
 	_update_flip_state(delta)
+
+	# Stuck recovery: if the car cannot make progress for a while while the
+	# throttle is held, lift it clear of whatever it is wedged against.
+	if controls_enabled:
+		var trying: bool = Controls.throttle > 0.0
+		if trying and _grounded and speed_kmh < 2.0:
+			if global_position.distance_to(_last_pos) < 0.4:
+				_stuck_timer += delta
+			else:
+				_stuck_timer = 0.0
+			if _stuck_timer > 1.0:
+				global_position.y += 2.0
+				linear_velocity = Vector3.ZERO
+				angular_velocity = Vector3.ZERO
+				_stuck_timer = 0.0
+				_last_safe = global_transform
+		else:
+			_stuck_timer = 0.0
+
+	# Drift reward: anywhere in the world, a real drift pays 50-500 coins.
+	if is_drifting:
+		_drift_time += delta
+	else:
+		if _was_drifting and _drift_time >= 0.5:
+			var reward := randi_range(50, 500)
+			GameState.add_cash(reward)
+			if game != null and game.hud != null:
+				game.hud.show_toast("DRIFT  +$%d" % reward, 1.6)
+		_drift_time = 0.0
+	_was_drifting = is_drifting
+
+	_last_pos = global_position
+
 	# Safety net if the car leaves the map.
 	if global_position.y < -12.0:
 		respawn()
@@ -1017,7 +771,7 @@ func _update_flip_state(delta: float) -> void:
 		_flipped_time = 0.0
 		_flip_prompted = false
 		_safe_timer += delta
-		if _grounded and _safe_timer >= 0.4 and global_position.y < 12.0:
+		if _grounded and _safe_timer >= 0.4:
 			_safe_timer = 0.0
 			_last_safe = global_transform
 		return
@@ -1032,7 +786,8 @@ func _update_flip_state(delta: float) -> void:
 		flip_upright()
 
 
-## Rear lamp feedback: red on brake or handbrake, white on reverse, dim otherwise.
+## Rear lamp feedback: brake lenses go bright red on brake or handbrake, the
+## separate reverse lenses go white in reverse, and the tail lamps stay dim.
 func _update_lamps(forward_speed: float) -> void:
 	var braking := controls_enabled and (Controls.brake > 0.0 or Controls.handbrake)
 	var reversing := braking and forward_speed < -0.3
@@ -1040,18 +795,17 @@ func _update_lamps(forward_speed: float) -> void:
 		var mat := material as StandardMaterial3D
 		if mat == null:
 			continue
-		if reversing:
-			mat.emission = Color(0.95, 0.96, 1.0)
+		if braking and not reversing:
 			mat.emission_energy_multiplier = 2.2
-			mat.albedo_color = Color(0.85, 0.86, 0.90)
-		elif braking and forward_speed >= 0.2:
-			mat.emission = Color(1.0, 0.10, 0.06)
-			mat.emission_energy_multiplier = 2.1
-			mat.albedo_color = Color(0.55, 0.05, 0.04)
+			mat.albedo_color = Color(0.72, 0.06, 0.05)
 		else:
-			mat.emission = Color(1.0, 0.12, 0.08)
-			mat.emission_energy_multiplier = 0.45
-			mat.albedo_color = Color(0.45, 0.06, 0.05)
+			mat.emission_energy_multiplier = 0.5
+			mat.albedo_color = Color(0.52, 0.06, 0.045)
+	for material in _reverse_materials:
+		var mat := material as StandardMaterial3D
+		if mat == null:
+			continue
+		mat.emission_energy_multiplier = 2.4 if reversing else 0.06
 
 
 ## Yaw angle from a basis (heading around Y), so a reset keeps the direction
@@ -1094,18 +848,15 @@ func _apply_touch_cleanup() -> void:
 			particles.emitting = false
 
 
-## Seat camera hook: hide the cabin box in Seat mode so the lens is clear.
+## Seat camera hook: hide the glass canopy in Seat mode so the lens is clear.
 func set_cabin_hidden(hidden: bool) -> void:
 	if _cabin_hidden == hidden:
 		return
 	_cabin_hidden = hidden
-	if _cabin != null:
-		_cabin.visible = (not hidden) and String(stats.get("custom_body", "")) == ""
+	for node in _glass_nodes:
+		(node as Node3D).visible = not hidden
 
 
-## Clean reset. Keeps the current road position when it is safe, or moves to
-## the last safe spot / spawn when stuck or out of bounds. The car always ends
-## upright (yaw only), lifted about 1.3 m above the floor, with zero speed.
 ## True if a small sphere above `pos` is free of buildings, crates and walls.
 func _position_clear(pos: Vector3) -> bool:
 	if not is_inside_tree():
@@ -1150,7 +901,10 @@ func start_at_spawn() -> void:
 func respawn() -> void:
 	var yaw := _yaw_from_basis(global_transform.basis)
 	var pos := global_position
-	var out_of_bounds: bool = pos.y < -3.0 or absf(pos.x) > 990.0 or absf(pos.z) > 990.0
+	# 6 km x 6 km world: only the outer rim (2760 m..3000 m of sea) counts as
+	# out of bounds. The old 2 km map limit (+-990 m) would respawn the car in
+	# the middle of the city.
+	var out_of_bounds: bool = pos.y < -3.0 or absf(pos.x) > 2960.0 or absf(pos.z) > 2960.0
 	# If the car sits inside a building or wall, fall back to the last safe spot.
 	if not out_of_bounds and not _position_clear(pos):
 		out_of_bounds = true

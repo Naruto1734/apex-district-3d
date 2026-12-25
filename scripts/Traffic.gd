@@ -21,6 +21,7 @@ const CAR_COLORS: Array[Color] = [
 const TEX = preload("res://scripts/TextureLibrary.gd")
 
 var player: Node3D = null
+var ground: Callable = Callable()   # ground height callback: func(x, z) -> float
 var lanes: Array = []          # [{points: PackedVector2Array, speed, kind}]
 var max_active := 4
 var despawn_distance := 260.0
@@ -275,7 +276,7 @@ func _activate(item: Dictionary, player_xz: Vector2) -> bool:
 	var body: CharacterBody3D = item.body
 	var point: Vector2 = sample.pos
 	var dir: Vector2 = sample.dir
-	body.global_position = Vector3(point.x, 0.0, point.y)
+	body.global_position = Vector3(point.x, _ground_y(point.x, point.y), point.y)
 	body.rotation.y = atan2(-dir.x, -dir.y)
 	body.velocity = Vector3.ZERO
 	body.visible = true
@@ -286,6 +287,13 @@ func _activate(item: Dictionary, player_xz: Vector2) -> bool:
 	item.cruise = float(lane_data.speed) * _rng.randf_range(0.82, 1.12)
 	item.active = true
 	return true
+
+
+## World height under a lane point (0 when no callback is set, e.g. old tests).
+func _ground_y(x: float, z: float) -> float:
+	if ground.is_valid():
+		return float(ground.call(x, z))
+	return 0.0
 
 
 func _too_close(point: Vector2, radius: float) -> bool:
@@ -343,3 +351,5 @@ func _drive(item: Dictionary, delta: float) -> void:
 	# car waits instead of sliding off its lane.
 	var moved := Vector2(body.global_position.x - before.x, body.global_position.z - before.z).length()
 	item.dist = fposmod(float(item.dist) + moved, total)
+	# Follow the terrain height so NPC cars sit on hills, bridges and city roads.
+	body.global_position.y = _ground_y(body.global_position.x, body.global_position.z)
