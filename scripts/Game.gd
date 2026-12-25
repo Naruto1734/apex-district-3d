@@ -28,9 +28,10 @@ var _adapt_timer := 0.0
 var _adapt_frames := 0
 var _adapt_cooldown := 0.0
 
-# Game modes picked in the lobby: 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack.
+# Game modes picked in the lobby: 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack, 3 = Race.
 const SPEED_RUN_TIME := 60.0
 const DRIFT_ATTACK_TIME := 60.0
+const RACE_LAPS := 3
 const SPEED_RUN_TARGET := 110.0
 const SPEED_RUN_BONUS := 15.0
 const DRIFT_POINTS_PER_SLIP := 12.0
@@ -40,14 +41,23 @@ var _mode_time_left := 0.0
 var _mode_runs := 0
 var _mode_best := 0.0
 var _mode_score := 0.0
+var _race_lap := 0
+var _race_checkpoint := 0
+var _race_lap_start := 0.0
+var _race_best_lap := 0.0
+var _race_running := false
+
+# Weather.
+var _rain := false
+var _rain_particles: CPUParticles3D
 
 # Four graphics presets: LOW, MID, HIGH, ULTRA. Each one applies at once.
 # scale = 3D render scale, msaa = 0 off / 1 = 2x / 2 = 4x (desktop only,
 # phones always run MSAA off), far = camera view distance, fog = fog density,
 # smoke = drift puffs. Shadow ranges and smoke are trimmed for phone GPUs.
 const GRAPHICS_PRESETS := [
-	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 170.0, "fog": 0.0078, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
-	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 50.0, "shadow_blur": 2.2, "far": 280.0, "fog": 0.0050, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "far": 240.0, "fog": 0.0078, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 50.0, "shadow_blur": 2.2, "far": 340.0, "fog": 0.0050, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
 	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 100.0, "shadow_blur": 1.4, "far": 600.0, "fog": 0.0029, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
 	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 170.0, "shadow_blur": 1.0, "far": 1150.0, "fog": 0.0018, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
 ]
@@ -75,10 +85,13 @@ func _ready() -> void:
 	_build_coins()
 	_build_quests()
 	_build_day_night()
+	_build_rain()
 	_wire_challenges()
+	_wire_race_checkpoints()
 	_wire_new_features()
 	_apply_graphics()
 	apply_debug_info()
+	set_rain(Settings.rain_enabled)
 	# Open on the lobby. The world is ready behind it, paused until START.
 	open_lobby()
 
@@ -328,6 +341,9 @@ func get_status_text() -> String:
 		return "SPEED RUN   %d s left   RUNS %d   BEST %d km/h" % [int(ceil(_mode_time_left)), _mode_runs, int(round(_mode_best))]
 	if _mode == 2 and _mode_running:
 		return "DRIFT ATTACK   %d s left   SCORE %d pts" % [int(ceil(_mode_time_left)), int(_mode_score)]
+	if _mode == 3 and _mode_running:
+		var best := "--" if _race_best_lap <= 0.0 else "%.2f" % _race_best_lap
+		return "RACE   LAP %d/%d   CP %d/4   BEST %s s" % [_race_lap + 1, RACE_LAPS, _race_checkpoint, best]
 	var parts: Array[String] = []
 	var drift: String = world.drift_zone.get_status()
 	if drift != "":
@@ -342,6 +358,9 @@ func get_status_text() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# No driving shortcuts while the lobby or the pause menu is open.
+	if (lobby != null and lobby.visible) or (pause_menu != null and pause_menu.visible):
+		return
 	# Optional keyboard shortcuts (not shown on the mobile HUD).
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -430,12 +449,18 @@ func _start_mode(mode_index: int) -> void:
 	_mode_runs = 0
 	_mode_best = 0.0
 	_mode_score = 0.0
+	_race_lap = 0
+	_race_checkpoint = 0
+	_race_best_lap = 0.0
 	if _mode == 1:
 		_mode_running = true
 		_mode_time_left = SPEED_RUN_TIME
 	elif _mode == 2:
 		_mode_running = true
 		_mode_time_left = DRIFT_ATTACK_TIME
+	elif _mode == 3:
+		_mode_running = true
+		_race_lap_start = Time.get_ticks_msec() / 1000.0
 	if car != null and car.has_method("start_at_spawn"):
 		car.start_at_spawn()
 	_adapt_timer = 0.0
@@ -451,10 +476,12 @@ func _tick_mode(delta: float) -> void:
 		var driving: bool = Controls.throttle > 0.0 or Controls.handbrake
 		if bool(car.is_drifting) and driving:
 			_mode_score += float(car.slip_speed) * DRIFT_POINTS_PER_SLIP * delta
-	_mode_time_left -= delta
-	if _mode_time_left <= 0.0:
-		_mode_time_left = 0.0
-		_finish_mode()
+	if _mode == 1 or _mode == 2:
+		_mode_time_left -= delta
+		if _mode_time_left <= 0.0:
+			_mode_time_left = 0.0
+			_finish_mode()
+			return
 
 
 func _finish_mode() -> void:
@@ -464,6 +491,8 @@ func _finish_mode() -> void:
 		result = "SPEED RUN RESULT:  %d runs  -  best %d km/h" % [_mode_runs, int(round(_mode_best))]
 	elif _mode == 2:
 		result = "DRIFT ATTACK RESULT:  %d pts" % int(_mode_score)
+	elif _mode == 3:
+		result = "RACE RESULT:  %d laps  -  best lap %.2f s" % [RACE_LAPS, _race_best_lap]
 	open_lobby(result)
 
 
@@ -565,8 +594,9 @@ func _apply_graphics() -> void:
 	if environment != null:
 		# Fog stays on for every preset; LOW just uses a tight fog that hides
 		# the far world and saves fill rate. DayNight blends the fog colour.
+		# Rain adds denser fog, and this must hold after a preset change.
 		environment.fog_enabled = true
-		environment.fog_density = float(quality.fog)
+		environment.fog_density = maxf(float(quality.fog), 0.012) if _rain else float(quality.fog)
 		environment.adjustment_enabled = bool(quality.fill)
 	if day_night != null:
 		day_night.set_shadow_allowed(bool(quality.shadows))
@@ -596,3 +626,80 @@ func _apply_graphics() -> void:
 
 func _money(value: int) -> String:
 	return str(value)
+
+
+## Build a simple rain particle system (hidden until it rains).
+func _build_rain() -> void:
+	_rain_particles = CPUParticles3D.new()
+	_rain_particles.emitting = false
+	_rain_particles.amount = 1200
+	_rain_particles.lifetime = 1.6
+	_rain_particles.local_coords = false
+	_rain_particles.direction = Vector3(0.0, -1.0, 0.0)
+	_rain_particles.spread = 8.0
+	_rain_particles.initial_velocity_min = 18.0
+	_rain_particles.initial_velocity_max = 26.0
+	_rain_particles.gravity = Vector3(0.0, -9.8, 0.0)
+	_rain_particles.scale_amount_min = 0.02
+	_rain_particles.scale_amount_max = 0.04
+	_rain_particles.position = Vector3(0.0, 40.0, 0.0)
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(0.06, 0.35)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.7, 0.78, 0.95, 0.55)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mesh.material = mat
+	_rain_particles.mesh = mesh
+	add_child(_rain_particles)
+
+
+## Connect the race checkpoint areas to the car.
+func _wire_race_checkpoints() -> void:
+	for entry in world.race_checkpoints:
+		var area: Area3D = entry.area
+		if area != null:
+			area.body_entered.connect(_on_race_checkpoint_entered.bind(int(entry.index)))
+
+
+func _on_race_checkpoint_entered(body: Node3D, index: int) -> void:
+	if body != car:
+		return
+	if _mode != 3 or not _mode_running:
+		return
+	if index == _race_checkpoint:
+		_race_checkpoint += 1
+		if _race_checkpoint >= 4:
+			_race_checkpoint = 0
+			_race_lap += 1
+			var lap_time := (Time.get_ticks_msec() / 1000.0) - _race_lap_start
+			if _race_best_lap <= 0.0 or lap_time < _race_best_lap:
+				_race_best_lap = lap_time
+			_race_lap_start = Time.get_ticks_msec() / 1000.0
+			if hud != null:
+				hud.show_toast("LAP %d  %.2f s" % [_race_lap, lap_time], 2.0)
+			if _race_lap >= RACE_LAPS:
+				_finish_mode()
+
+
+## Toggle rain. Darkens the sky and fog slightly and wets the road (less grip).
+func set_rain(on: bool) -> void:
+	_rain = on
+	Settings.set_rain(on)
+	if _rain_particles != null:
+		_rain_particles.emitting = on
+	# DayNight sets sun and ambient every frame, so rain goes through it.
+	if day_night != null and day_night.has_method("set_rain"):
+		day_night.set_rain(on)
+	if environment != null:
+		if on:
+			environment.fog_density = maxf(environment.fog_density, 0.012)
+		else:
+			_apply_graphics()
+	if car != null:
+		car.rain_wet = on
+
+
+func is_raining() -> bool:
+	return _rain

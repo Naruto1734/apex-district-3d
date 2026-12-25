@@ -41,6 +41,7 @@ const TEX = preload("res://scripts/TextureLibrary.gd")
 var drift_zone: Node3D
 var speed_trap: Node3D
 var garage_pad: Node3D
+var race_checkpoints: Array = []
 var car = null
 
 # Where the car starts, and which way it faces (radians, around Y).
@@ -77,6 +78,7 @@ func _ready() -> void:
 	_build_speed_trap()
 	_build_drift_zone()
 	_build_garage_pad()
+	_build_race_checkpoints()
 	_build_street_details()
 	_build_scenery()
 
@@ -1471,3 +1473,48 @@ func _visual_box(pos: Vector3, size: Vector3, colour: Color, emissive: bool = fa
 	mesh_instance.position = pos
 	add_child(mesh_instance)
 	return mesh_instance
+
+
+## Four checkpoints around the city loop for the Race mode. Each is an Area3D
+## that fires body_entered when the car drives through it.
+func _build_race_checkpoints() -> void:
+	race_checkpoints.clear()
+	# [position, detection box, gate box]. The right and left straights run
+	# along Z, so their trigger spans the road in X and the gate is thin in Z;
+	# the top and bottom straights are the other way round.
+	var road_runs_z := Vector3(14.0, 6.0, 6.0)
+	var road_runs_x := Vector3(6.0, 6.0, 14.0)
+	var panel_across_road := Vector3(14.0, 4.0, 0.4)
+	var panel_along_road := Vector3(0.4, 4.0, 14.0)
+	var spots := [
+		[Vector3(LOOP_HX, 1.0, 0.0), road_runs_z, panel_across_road],
+		[Vector3(0.0, 1.0, LOOP_HZ), road_runs_x, panel_along_road],
+		[Vector3(-LOOP_HX, 1.0, 0.0), road_runs_z, panel_across_road],
+		[Vector3(0.0, 1.0, -LOOP_HZ), road_runs_x, panel_along_road],
+	]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 0.8, 1.0, 0.7)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in spots.size():
+		var spot: Array = spots[i]
+		var area := Area3D.new()
+		area.name = "RaceCheckpoint%d" % i
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = spot[1]
+		shape.shape = box
+		area.add_child(shape)
+		area.position = spot[0]
+		# Visual gate: a flat panel across the road, standing on the ground.
+		var gate := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = spot[2]
+		gate.mesh = gm
+		gate.material_override = mat
+		gate.position = Vector3(0.0, 1.0, 0.0)
+		gate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		area.add_child(gate)
+		add_child(area)
+		race_checkpoints.append({"area": area, "index": i})

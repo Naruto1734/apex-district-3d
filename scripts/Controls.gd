@@ -9,6 +9,7 @@ var steer := 0.0        # -1 = full left, +1 = full right
 var throttle := 0.0     # 0..1
 var brake := 0.0        # 0..1 (also reverse)
 var handbrake := false
+var nitro := false      # true while boost is held
 
 # Set by the touch pads in the HUD.
 var touch_steer_left := false
@@ -16,6 +17,7 @@ var touch_steer_right := false
 var touch_throttle := false
 var touch_brake := false
 var touch_handbrake := false
+var touch_nitro := false
 
 
 func _process(delta: float) -> void:
@@ -27,6 +29,7 @@ func _process(delta: float) -> void:
 	var back: bool = touch_brake or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
 
 	handbrake = touch_handbrake or Input.is_physical_key_pressed(KEY_SPACE)
+	nitro = touch_nitro or Input.is_physical_key_pressed(KEY_SHIFT)
 
 	# Smooth steering: eases in, and auto-centers on release.
 	var steer_target: float = (1.0 if right else 0.0) - (1.0 if left else 0.0)
@@ -45,3 +48,4 @@ func clear_touch() -> void:
 	touch_throttle = false
 	touch_brake = false
 	touch_handbrake = false
+	touch_nitro = false

@@ -16,6 +16,7 @@ var _volume_slider: HSlider
 var _volume_label: Label
 var _radio_check: CheckButton
 var _radio_slider: HSlider
+var _rain_check: CheckButton
 var _radio_label: Label
 var _graphics_label: Label
 var _code_input: LineEdit
@@ -159,7 +160,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("PAUSED", 40, Color(0.78, 0.90, 1.0)))
-	column.add_child(_make_label("Apex District 3D   ALPHA 2.3", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("Apex District 3D   ALPHA 2.4", 18, Color(0.62, 0.76, 0.92)))
 	column.add_child(_spacer(8))
 
 	column.add_child(_make_button("RESUME", close))
@@ -234,6 +235,14 @@ func _build_options_panel() -> void:
 	_graphics_label = _make_label("", 17, Color(0.72, 0.82, 0.92))
 	_graphics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_graphics_label)
+
+	# Weather.
+	column.add_child(_make_label("WEATHER", 18, Color(0.7, 0.7, 0.75)))
+	_rain_check = CheckButton.new()
+	_rain_check.text = "Rain (wet road, less grip)"
+	_rain_check.add_theme_font_size_override("font_size", 22)
+	_rain_check.toggled.connect(_on_rain_toggled)
+	column.add_child(_rain_check)
 
 	# Player codes.
 	column.add_child(_make_label("CODES", 18, Color(0.7, 0.7, 0.75)))
@@ -328,6 +337,7 @@ func _build_developer_panel() -> void:
 		day_row.add_child(day_button)
 	_cycle_button = _make_button("DAY CYCLE: 1x", _on_dev_cycle_speed)
 	column.add_child(_cycle_button)
+	column.add_child(_make_button("TOGGLE RAIN", _on_dev_rain))
 	_day_label = _make_label("", 18, Color(0.72, 0.82, 0.92))
 	column.add_child(_day_label)
 
@@ -362,6 +372,8 @@ func _show_developer() -> void:
 
 func _refresh_options() -> void:
 	_music_check.set_pressed_no_signal(Settings.music_enabled)
+	if _rain_check != null:
+		_rain_check.set_pressed_no_signal(Settings.rain_enabled)
 	_volume_slider.set_value_no_signal(Settings.music_volume * 100.0)
 	_volume_label.text = "Volume  %d%%" % int(Settings.music_volume * 100.0)
 	_radio_check.set_pressed_no_signal(Settings.radio_enabled)
@@ -448,6 +460,12 @@ func _on_radio_volume_changed(value: float) -> void:
 	_radio_label.text = "Radio volume  %d%%" % int(value)
 
 
+func _on_rain_toggled(on: bool) -> void:
+	if game != null and game.has_method("set_rain"):
+		game.set_rain(on)
+	_refresh_options()
+
+
 func _on_graphics_pressed(index: int) -> void:
 	Settings.set_graphics(index)
 	_refresh_options()
@@ -521,6 +539,13 @@ func _on_dev_cycle_speed() -> void:
 	Settings.set_day_speed_index(Settings.day_speed_index + 1)
 	_refresh_developer()
 	_dev_panel_feedback.text = "Day cycle speed: %s." % Settings.day_speed_name()
+
+
+func _on_dev_rain() -> void:
+	if game != null and game.has_method("set_rain"):
+		game.set_rain(not Settings.rain_enabled)
+	_refresh_developer()
+	_dev_panel_feedback.text = "Rain: %s" % ("ON" if Settings.rain_enabled else "OFF")
 
 
 func _on_dev_reset_save() -> void:

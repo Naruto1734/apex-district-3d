@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.3** (shown on the HUD, in the lobby and in the pause menu).
+Current build: **Alpha 2.4** (shown on the HUD, in the lobby and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -102,8 +102,8 @@ the menus stay live. Resume, Reset Car and Options are in that menu.
 
 | Preset | Render scale | MSAA (desktop) | Shadows | View (far) | Fog | Drift smoke | NPC cars |
 |---|---|---|---|---|---|---|---|
-| LOW | 0.65 | off | off | 170 m | tight | 4 puffs | 2 |
-| MID (default) | 0.80 | off | soft, 50 m | 280 m | medium | 10 puffs | 4 |
+| LOW | 0.65 | off | off | 240 m | tight | 4 puffs | 2 |
+| MID (default) | 0.80 | off | soft, 50 m | 340 m | medium | 10 puffs | 4 |
 | HIGH | 1.0 | 2x | 100 m | 600 m | light | 20 puffs | 7 |
 | ULTRA | 1.0 | 4x | 170 m | 1150 m | very light | 28 puffs | 10 |
 
@@ -360,6 +360,48 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 2.4 update
+
+Alpha 2.4 adds nitro, Race mode, rain, car damage, PBR car materials and 3D
+per-car audio, and fixes the bugs found in Alpha 2.3.
+
+**New features**
+
+- **Nitro** (`scripts/Car.gd`, `scripts/HUD.gd`, `scripts/Controls.gd`): a
+  NITRO button on the top bar (SHIFT on a keyboard) boosts top speed by 35%
+  and acceleration by 80% while the meter lasts. The meter drains at 0.45/s
+  and recharges at 0.12/s. The HUD shows a nitro bar and a damage bar.
+- **Race mode** (`scripts/Game.gd`, `scripts/World.gd`): 3 laps around the
+  city loop. Pass the 4 cyan checkpoint gates in order. The HUD shows the
+  lap, checkpoint and best lap.
+- **Rain** (`scripts/Game.gd`, `scripts/PauseMenu.gd`, `scripts/DayNight.gd`):
+  rain particles, denser fog, a dimmer sun and lower ambient light, and a wet
+  road with 28% less grip. Toggle it in Pause > Options or the Developer panel.
+- **Car damage** (`scripts/Car.gd`): hard contact impulses add damage. Damage
+  lowers top speed and acceleration. Reset repairs the car.
+- **PBR car materials** (`scripts/TextureLibrary.gd`, `scripts/Car.gd`):
+  clearcoat paint with normal and roughness maps, carbon fibre trim maps,
+  accurate rim and tyre roughness, coloured brake calipers and lamp masks.
+- **Per-car 3D audio** (`scripts/CarAudioController.gd`, `audio/cars/0..7/`):
+  every car has its own engine idle, mid and high loops, reverse whine, brake
+  screech, shift and backfire OGG files. Audio uses 3D players with pooled
+  one-shots, and falls back to the shared loops or code-made sounds.
+
+**Bug fixes**
+
+- Race checkpoint triggers and gates now have the correct orientation on all
+  four sides of the loop.
+- The camera uses a sphere sweep against buildings in every mode (including
+  Seat), so it no longer clips inside buildings, corners or crates.
+- Per-car engine banks now crossfade correctly (a 4-player / 3-layer index
+  error is fixed), one-shot sounds (start, shift, backfire) no longer loop,
+  and the engine start sound plays once.
+- Smooth contact with stunt ramps no longer adds damage; only real impacts do.
+- Rain keeps its fog, sun and ambient changes after a graphics preset change.
+- Keyboard shortcuts no longer work behind the open lobby or pause menu.
+- LOW and MID view distances are raised to 240 m and 340 m to reduce building
+  pop-in. The Compatibility renderer no longer warns about glass transmission.
 
 ## Alpha 2.3 update
 

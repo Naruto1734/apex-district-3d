@@ -22,6 +22,13 @@ var slip_speed := 0.0    # sideways speed in m/s
 var is_drifting := false
 var wheelspin := 0.0     # 0..1, rear wheel slip feedback
 
+# Nitro boost: meter 0..1, drains while boosting, recharges while not.
+var nitro_amount := 1.0
+var nitro_boosting := false
+# Car damage: 0 = none, 1 = wrecked. Lowers speed and accel; repaired on reset.
+var damage := 0.0
+var rain_wet := false
+
 const WHEEL_RADIUS := 0.40
 const BODY_Y := 0.30                # chassis lift so the wheels show below the body
 const REVERSE_HOLD_SECONDS := 0.45  # brake must be held this long before reverse
@@ -102,7 +109,7 @@ func _ready() -> void:
 	GameState.garage_changed.connect(apply_state)
 
 	# Car sound controller: engine, brake cue and tyre screech.
-	audio = preload("res://scripts/CarAudio.gd").new()
+	audio = preload("res://scripts/CarAudioController.gd").new()
 	audio.car = self
 	add_child(audio)
 
@@ -128,17 +135,19 @@ func _build_collision() -> void:
 func _build_body() -> void:
 	_paint = StandardMaterial3D.new()
 	_paint.albedo_color = Color(0.8, 0.8, 0.85)
-	# Car paint: a clear, glossy finish with a soft edge glow so the 7 garage
-	# colours read as paint, not flat plastic, even in the Compatibility renderer.
-	_paint.metallic = 0.55
-	_paint.roughness = 0.28
-	_paint.metallic_specular = 0.55
+	# PBR car paint: clearcoat metallic with orange-peel normal and roughness variation.
+	_paint.metallic = 0.9
+	_paint.roughness = 0.22
+	_paint.metallic_specular = 0.5
+	_paint.clearcoat = 1.0
+	_paint.clearcoat_roughness = 0.05
 	_paint.rim_enabled = true
 	_paint.rim = 0.28
 	_paint.rim_tint = 0.45
-	# Grey panel shading multiplies with the paint colour, so every garage colour
-	# keeps its identity while the roof, sides and sill get depth and a trim line.
 	_paint.albedo_texture = TEX.car_panels()
+	_paint.normal_texture = TEX.car_paint_normal()
+	_paint.normal_scale = 0.6
+	_paint.roughness_texture = TEX.car_paint_roughness()
 	_paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 	# Decal material shared by all four body decals. The atlas changes with
@@ -192,8 +201,11 @@ func _build_body() -> void:
 	glass.albedo_color = Color(0.72, 0.80, 0.92)
 	glass.albedo_texture = TEX.car_glass()
 	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	glass.metallic = 0.5
-	glass.roughness = 0.12
+	glass.metallic = 0.1
+	glass.roughness = 0.05
+	glass.rim_enabled = true
+	glass.rim = 0.75
+	glass.rim_tint = 0.5
 	_cabin.material_override = glass
 	_cabin.position = Vector3(0.0, 0.62, -0.15)
 	add_child(_cabin)
@@ -209,6 +221,7 @@ func _build_body() -> void:
 		glow.emission_enabled = true
 		glow.emission = Color(1.0, 0.95, 0.7)
 		glow.emission_energy_multiplier = 0.7
+		glow.emission_texture = TEX.light_mask_head()
 		light.material_override = glow
 		light.position = Vector3(side * 0.62, 0.05, -2.08)
 		light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -229,6 +242,7 @@ func _build_body() -> void:
 		lamp_mat.emission_enabled = true
 		lamp_mat.emission = Color(1.0, 0.12, 0.08)
 		lamp_mat.emission_energy_multiplier = 0.45
+		lamp_mat.emission_texture = TEX.light_mask_tail()
 		lamp.material_override = lamp_mat
 		lamp.position = Vector3(side * 0.62, 0.10, 2.12)
 		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -256,6 +270,10 @@ func _build_body() -> void:
 	_spoiler.mesh = _spoiler_mesh
 	var spoiler_mat := StandardMaterial3D.new()
 	spoiler_mat.albedo_color = Color(0.09, 0.09, 0.11)
+	spoiler_mat.albedo_texture = TEX.carbon_fiber()
+	spoiler_mat.normal_texture = TEX.carbon_fiber_normal()
+	spoiler_mat.roughness_texture = TEX.carbon_fiber_roughness()
+	spoiler_mat.uv1_scale = Vector3(3.0, 3.0, 1.0)
 	spoiler_mat.roughness = 0.45
 	_spoiler.material_override = spoiler_mat
 	_spoiler.position = Vector3(0.0, 0.95, 1.9)
@@ -295,6 +313,10 @@ func _build_lambo() -> void:
 	# Matte dark trim for intakes, splitter, diffuser and wing.
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.albedo_color = Color(0.035, 0.035, 0.04)
+	trim_mat.albedo_texture = TEX.carbon_fiber()
+	trim_mat.normal_texture = TEX.carbon_fiber_normal()
+	trim_mat.roughness_texture = TEX.carbon_fiber_roughness()
+	trim_mat.uv1_scale = Vector3(4.0, 4.0, 1.0)
 	trim_mat.roughness = 0.65
 	trim_mat.metallic = 0.1
 	trim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -381,6 +403,7 @@ func _build_lambo() -> void:
 		head_mat.emission_enabled = true
 		head_mat.emission = Color(1.0, 0.95, 0.7)
 		head_mat.emission_energy_multiplier = 0.7
+		head_mat.emission_texture = TEX.light_mask_head()
 		var head := _add_lambo_box(_lambo_root, Vector3(0.30, 0.035, 0.14), Vector3(side * 0.56, 0.035, -2.02), head_mat, -0.30)
 		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_front_lamp_mats.append(head_mat)
@@ -391,6 +414,7 @@ func _build_lambo() -> void:
 		tail_mat.emission_enabled = true
 		tail_mat.emission = Color(1.0, 0.12, 0.08)
 		tail_mat.emission_energy_multiplier = 0.45
+		tail_mat.emission_texture = TEX.light_mask_tail()
 		var tail := _add_lambo_box(_lambo_root, Vector3(0.40, 0.06, 0.03), Vector3(side * 0.50, 0.30, 2.36), tail_mat)
 		tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_brake_materials.append(tail_mat)
@@ -402,12 +426,14 @@ func _build_wheels() -> void:
 	# four wheels.
 	tyre.albedo_color = Color(0.10, 0.10, 0.11)
 	tyre.albedo_texture = TEX.tyre()
+	tyre.roughness_texture = TEX.tyre()
 	tyre.roughness = 0.9
 
 	# Light metal rim with a five-spoke texture on the cylinder caps.
 	_rim_material = StandardMaterial3D.new()
 	_rim_material.albedo_color = Color(0.85, 0.87, 0.90)
 	_rim_material.albedo_texture = TEX.rim()
+	_rim_material.roughness_texture = TEX.rim()
 	_rim_material.metallic = 0.85
 	_rim_material.roughness = 0.3
 
@@ -459,6 +485,19 @@ func _build_wheels() -> void:
 		rim.rotation.z = PI * 0.5
 		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(rim)
+
+		# Colored brake caliper visible behind the spokes.
+		var caliper := MeshInstance3D.new()
+		var caliper_mesh := BoxMesh.new()
+		caliper_mesh.size = Vector3(0.12, 0.18, 0.16)
+		caliper.mesh = caliper_mesh
+		var caliper_mat := StandardMaterial3D.new()
+		caliper_mat.albedo_color = Color(0.85, 0.12, 0.10)
+		caliper_mat.metallic = 0.6
+		caliper_mat.roughness = 0.35
+		caliper.material_override = caliper_mat
+		caliper.position = Vector3(0.0, -0.05, 0.0)
+		hub.add_child(caliper)
 
 		# Tyre smoke, rear wheels only.
 		if not is_front:
@@ -738,6 +777,22 @@ func apply_state() -> void:
 		(info.node as Node3D).visible = not is_photo
 
 
+## Collision damage: only hard impacts on walls, crates, traffic and hard
+## landings add damage. A smooth drive onto a stunt ramp has a tiny contact
+## impulse, so ramps do not hurt the car. Repaired on reset.
+func _apply_contact_damage(state: PhysicsDirectBodyState3D) -> void:
+	var contacts: int = state.get_contact_count()
+	if contacts <= 0:
+		return
+	var worst := 0.0
+	for i in contacts:
+		# Impulse / mass is the speed change the contact caused, in m/s.
+		var change: float = state.get_contact_impulse(i).length() / maxf(mass, 1.0)
+		if change > 8.0:
+			worst = maxf(worst, clampf((change - 8.0) / 40.0, 0.0, 0.25))
+	if worst > 0.0:
+		damage = clampf(damage + worst, 0.0, 1.0)
+
 ## Graphics preset hook: length of the short-range headlight beam.
 func set_beam_range(range_m: float) -> void:
 	_beam_range = maxf(range_m, 8.0)
@@ -811,16 +866,24 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.angular_velocity = state.angular_velocity.lerp(Vector3.ZERO, clampf(1.6 * delta, 0.0, 1.0))
 		return
 
+	_apply_contact_damage(state)
 	slip_speed = absf(lateral_speed)
 	is_drifting = _grounded and slip_speed > 2.5 and absf(forward_speed) > 5.0
 
 	if _grounded:
 		# --- Longitudinal force: throttle, brake, reverse ---
-		var top_speed: float = stats.top_speed
+		# Damage lowers top speed and accel. Nitro raises them while the meter lasts.
+		var damage_factor: float = clampf(damage, 0.0, 1.0)
+		var top_speed: float = stats.top_speed * (1.0 - damage_factor * 0.4)
+		var accel_mult: float = 1.0 - damage_factor * 0.3
+		nitro_boosting = Controls.nitro and nitro_amount > 0.01 and throttle > 0.0
+		if nitro_boosting:
+			top_speed *= 1.35
+			accel_mult *= 1.8
 		var drive := 0.0
 		var holding_still := false
 		if throttle > 0.0:
-			drive += stats.accel * throttle
+			drive += stats.accel * accel_mult * throttle
 			_reverse_hold = 0.0
 		if brake > 0.0:
 			if forward_speed > 0.6:
@@ -849,6 +912,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 		# --- Lateral grip: remove sideways speed ---
 		var grip: float = stats.drift_grip if handbrake else stats.grip
+		# Wet road: less grip in the rain.
+		if rain_wet:
+			grip *= 0.72
 		# Drivetrain feel (approximation): a RWD car loses rear grip under power,
 		# so it steps out and rotates more than an AWD car.
 		var rear_drive: bool = String(stats.drivetrain) == "RWD" and throttle > 0.0
@@ -884,6 +950,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 		# --- Downforce keeps the car planted at speed ---
 		state.apply_central_force(Vector3.DOWN * mass * 30.0 * clampf(absf(forward_speed) / 25.0, 0.0, 1.0))
+
+	# --- Nitro meter: drain while boosting, recharge otherwise ---
+	if nitro_boosting and _grounded:
+		nitro_amount = maxf(0.0, nitro_amount - 0.45 * delta)
+	else:
+		nitro_amount = minf(1.0, nitro_amount + 0.12 * delta)
+	if nitro_amount <= 0.0:
+		nitro_boosting = false
 
 	# --- Wheelspin / slip feedback for the particles ---
 	var speed_ratio := clampf(absf(forward_speed) / (stats.top_speed * 0.8), 0.0, 1.0)
@@ -1066,6 +1140,8 @@ func start_at_spawn() -> void:
 	_safe_timer = 0.0
 	is_upright = true
 	_last_safe = _spawn
+	damage = 0.0
+	nitro_amount = 1.0
 	_apply_touch_cleanup()
 	if audio != null and audio.has_method("restart_engine"):
 		audio.restart_engine()
@@ -1097,6 +1173,8 @@ func respawn() -> void:
 	_flip_prompted = false
 	_safe_timer = 0.0
 	is_upright = true
+	damage = 0.0
+	nitro_amount = 1.0
 	_apply_touch_cleanup()
 	if audio != null and audio.has_method("restart_engine"):
 		audio.restart_engine()

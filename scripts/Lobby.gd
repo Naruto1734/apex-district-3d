@@ -152,7 +152,7 @@ func _build_main_panel() -> void:
 	_main_panel.add_child(column)
 
 	column.add_child(_make_label("APEX DISTRICT 3D", 46, Color(0.80, 0.92, 1.0)))
-	column.add_child(_make_label("START LOBBY   ALPHA 2.3", 18, Color(0.62, 0.76, 0.92)))
+	column.add_child(_make_label("START LOBBY   ALPHA 2.4", 18, Color(0.62, 0.76, 0.92)))
 
 	_result_label = _make_label("", 20, Color(1.0, 0.82, 0.35))
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -329,8 +329,8 @@ func _refresh_options() -> void:
 
 	var names := ["Low", "Mid", "High", "Ultra"]
 	var notes := [
-		"0.65 render scale, no shadows, 170 m view, light smoke, 2 NPC cars.",
-		"0.80 render scale, soft 50 m shadows, 280 m view, 4 NPC cars.",
+		"0.65 render scale, no shadows, 240 m view, light smoke, 2 NPC cars.",
+		"0.80 render scale, soft 50 m shadows, 340 m view, 4 NPC cars.",
 		"Full render scale, 100 m shadows, 600 m view, 7 NPC cars.",
 		"Full render scale, 170 m shadows, 1150 m view, 10 NPC cars.",
 	]

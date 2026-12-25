@@ -28,6 +28,9 @@ var _camera_button: Button
 var _radio_button: Button
 var _pause_button: Button
 var _reset_button: Button
+var _nitro_button: Button
+var _nitro_bar: ProgressBar
+var _damage_bar: ProgressBar
 var _debug_label: Label
 var _toast_time := 0.0
 var _top_buttons: Array = []
@@ -65,6 +68,10 @@ func _process(delta: float) -> void:
 			if status_now != _last_status:
 				_last_status = status_now
 				_status_label.text = status_now
+	# Nitro and damage bars.
+	if game != null and game.car != null:
+		_nitro_bar.value = game.car.nitro_amount * 100.0
+		_damage_bar.value = game.car.damage * 100.0
 
 	if _toast_time > 0.0:
 		_toast_time -= delta
@@ -92,6 +99,22 @@ func _build_hud() -> void:
 	_speed_label = _make_label("0 km/h", 54, Color(1, 1, 1))
 	_left_box.add_child(_speed_label)
 
+	# Nitro and damage bars.
+	_nitro_bar = ProgressBar.new()
+	_nitro_bar.min_value = 0
+	_nitro_bar.max_value = 100
+	_nitro_bar.value = 100
+	_nitro_bar.custom_minimum_size = Vector2(180, 14)
+	_nitro_bar.show_percentage = false
+	_left_box.add_child(_nitro_bar)
+	_damage_bar = ProgressBar.new()
+	_damage_bar.min_value = 0
+	_damage_bar.max_value = 100
+	_damage_bar.value = 0
+	_damage_bar.custom_minimum_size = Vector2(180, 14)
+	_damage_bar.show_percentage = false
+	_left_box.add_child(_damage_bar)
+
 	_cash_label = _make_label("$0", 30, Color(0.65, 1.0, 0.6))
 	_left_box.add_child(_cash_label)
 
@@ -99,7 +122,7 @@ func _build_hud() -> void:
 	_left_box.add_child(_quest_label)
 
 	# Small build tag, so it is clear which alpha is on the phone.
-	_version_label = _make_label("ALPHA 2.3", 18, Color(0.62, 0.76, 0.92))
+	_version_label = _make_label("ALPHA 2.4", 18, Color(0.62, 0.76, 0.92))
 	_left_box.add_child(_version_label)
 
 	# Hidden debug line for the Developer panel.
@@ -131,9 +154,13 @@ func _build_hud() -> void:
 	_garage_button = _make_top_button("GARAGE", toggle_garage)
 	_camera_button = _make_top_button("CAMERA", _on_camera_pressed)
 	_radio_button = _make_top_button("RADIO", _on_radio_pressed)
+	_nitro_button = _make_top_button("NITRO", _on_nitro_pressed)
 	_reset_button = _make_top_button("RESET", _on_reset_pressed)
 	_pause_button = _make_top_button("PAUSE", func() -> void: pause_pressed.emit())
-	_top_buttons = [_pause_button, _reset_button, _camera_button, _radio_button, _garage_button]
+	_top_buttons = [_pause_button, _reset_button, _nitro_button, _camera_button, _radio_button, _garage_button]
+	if _nitro_button != null:
+		_nitro_button.button_down.connect(func() -> void: Controls.touch_nitro = true)
+		_nitro_button.button_up.connect(func() -> void: Controls.touch_nitro = false)
 
 
 func _build_touch_pads() -> void:
@@ -176,8 +203,8 @@ func _layout_safe() -> void:
 
 	# Right to left: PAUSE, RESET, CAMERA, RADIO, GARAGE.
 	var specs: Array = [
-		[_pause_button, 116.0], [_reset_button, 112.0], [_camera_button, 132.0],
-		[_radio_button, 126.0], [_garage_button, 124.0],
+		[_pause_button, 116.0], [_reset_button, 112.0], [_nitro_button, 118.0],
+		[_camera_button, 132.0], [_radio_button, 126.0], [_garage_button, 124.0],
 	]
 	var gap := 10.0
 	var x: float = -float(insets.right)
@@ -222,6 +249,10 @@ func _on_reset_pressed() -> void:
 	reset_pressed.emit()
 
 
+func _on_nitro_pressed() -> void:
+	pass
+
+
 ## Short label on the RADIO button ("RADIO", "FM 1", ...).
 func set_radio_text(text: String) -> void:
 	if _radio_button != null:
@@ -255,7 +286,7 @@ func _build_garage_panel() -> void:
 	column.add_theme_constant_override("separation", 10)
 	_panel.add_child(column)
 
-	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.3", 30, Color(0.75, 0.9, 1.0)))
+	column.add_child(_make_label("GARAGE / SHOP    ALPHA 2.4", 30, Color(0.75, 0.9, 1.0)))
 
 	_panel_cash = _make_label("CASH  $0", 24, Color(0.65, 1.0, 0.6))
 	column.add_child(_panel_cash)

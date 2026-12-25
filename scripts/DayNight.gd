@@ -18,6 +18,7 @@ var hour := 10.0
 var shadow_allowed := true
 var base_ambient := 0.26
 var night_factor := 0.0
+var rain := false
 
 # Keyframes around the clock: hour, sky top, horizon, sun energy, sun colour,
 # ambient multiplier, fog colour, fog energy, sunset glow, night light factor.
@@ -72,6 +73,13 @@ func set_base_ambient(value: float) -> void:
 	_apply_frame()
 
 
+## Rain dims the sun and lowers the ambient light. The fog density is set by
+## Game, because it depends on the graphics preset.
+func set_rain(on: bool) -> void:
+	rain = on
+	_apply_frame()
+
+
 func _process(delta: float) -> void:
 	var speed: float = 0.0
 	var speeds: Array = Settings.DAY_SPEED_VALUES
@@ -118,7 +126,7 @@ func _apply_frame() -> void:
 
 	_aim(sun, sun_dir)
 	sun.light_color = k.sc
-	sun.light_energy = float(k.sun)
+	sun.light_energy = float(k.sun) * (0.65 if rain else 1.0)
 	sun.shadow_enabled = shadow_allowed and float(k.sun) > 0.08 and night_factor < 0.85
 
 	if moon_light != null:
@@ -130,7 +138,7 @@ func _apply_frame() -> void:
 		fill_light.light_energy = 0.28 * (1.0 - night_factor * 0.7)
 
 	if environment != null:
-		environment.ambient_light_energy = base_ambient * float(k.amb)
+		environment.ambient_light_energy = base_ambient * float(k.amb) * (0.70 if rain else 1.0)
 		environment.fog_light_color = k.fog
 		environment.fog_light_energy = float(k.fe)
 

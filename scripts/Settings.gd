@@ -9,11 +9,12 @@ signal graphics_changed
 
 const SAVE_PATH := "user://settings.json"
 const GRAPHICS_NAMES := ["LOW", "MID", "HIGH", "ULTRA"]
-const MODE_NAMES := ["FREE ROAM", "SPEED RUN", "DRIFT ATTACK"]
+const MODE_NAMES := ["FREE ROAM", "SPEED RUN", "DRIFT ATTACK", "RACE"]
 const MODE_NOTES := [
 	"Drive anywhere. Coins, quests, speed traps, drift zone, traffic and garage.",
 	"60 seconds. Hit 110 km/h or more in the Speed Trap. Each pass adds 15 seconds.",
 	"60 seconds. Slide with GAS or DRIFT to build points. Highest score wins.",
+	"3 laps around the city loop. Pass the 4 checkpoints in order. Best lap wins.",
 ]
 # Day-night cycle speed in game hours per real second. 24 h = 240 s at 1x.
 const DAY_SPEED_VALUES := [0.0, 0.04, 0.1, 0.25, 0.5]
@@ -33,7 +34,8 @@ var claimed_codes: Array = []
 var developer_unlocked := false
 var debug_info := false
 var tune_version := 0
-var game_mode := 0       # 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack
+var game_mode := 0       # 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack, 3 = Race
+var rain_enabled := false
 
 
 func _ready() -> void:
@@ -116,6 +118,11 @@ func set_game_mode(index: int) -> void:
 	save()
 
 
+func set_rain(on: bool) -> void:
+	rain_enabled = on
+	save()
+
+
 func set_camera_mode(mode: int) -> void:
 	camera_mode = clampi(mode, 0, 3)
 	save()
@@ -178,6 +185,7 @@ func save() -> void:
 		"debug_info": debug_info,
 		"tune_version": tune_version,
 		"game_mode": game_mode,
+		"rain_enabled": rain_enabled,
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -212,6 +220,7 @@ func _load() -> void:
 	debug_info = bool(parsed.get("debug_info", false))
 	tune_version = int(parsed.get("tune_version", 0))
 	game_mode = clampi(int(parsed.get("game_mode", 0)), 0, MODE_NAMES.size() - 1)
+	rain_enabled = bool(parsed.get("rain_enabled", false))
 	# Old phone saves were tuned before the phone changes. Pick the safe preset
 	# once; after that the player's own choice is kept.
 	if tune_version < TUNE_VERSION:

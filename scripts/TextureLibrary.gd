@@ -409,7 +409,144 @@ static func car_rim(index: int) -> ImageTexture:
 	return CAR_ART.car_rim(index)
 
 
+
+## Orange-peel paint normal map with subtle panel seams.
+static func car_paint_normal() -> ImageTexture:
+	if _cache.has("car_paint_normal"):
+		return _cache["car_paint_normal"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20241
+	for y in size:
+		for x in size:
+			var seam_x := 1.0 if (x % 32 < 2) else 0.0
+			var seam_y := 1.0 if (y % 32 < 2) else 0.0
+			var nx := 0.5 + rng.randf_range(-0.06, 0.06) + seam_x * 0.12
+			var ny := 0.5 + rng.randf_range(-0.06, 0.06) + seam_y * 0.12
+			var nz := 0.86
+			image.set_pixel(x, y, Color(clampf(nx,0.0,1.0), clampf(ny,0.0,1.0), clampf(nz,0.0,1.0)))
+	_cache["car_paint_normal"] = _finish(image)
+	return _cache["car_paint_normal"]
+
+
+## Roughness variation for car paint (0.14-0.28).
+static func car_paint_roughness() -> ImageTexture:
+	if _cache.has("car_paint_roughness"):
+		return _cache["car_paint_roughness"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20242
+	for y in size:
+		for x in size:
+			var v := 0.21 + 0.05 * sin(float(x) * 0.31) * sin(float(y) * 0.27)
+			v += rng.randf_range(-0.02, 0.02)
+			v = clampf(v, 0.14, 0.28)
+			image.set_pixel(x, y, Color(v, v, v))
+	_cache["car_paint_roughness"] = _finish(image)
+	return _cache["car_paint_roughness"]
+
+
+## Carbon fibre weave albedo (tiled).
+static func carbon_fiber() -> ImageTexture:
+	if _cache.has("carbon_fiber"):
+		return _cache["carbon_fiber"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var weave := ((int(x / 2) + int(y / 2)) % 2) == 0
+			var v := 0.11 if weave else 0.19
+			if (x + y) % 8 == 0:
+				v += 0.05
+			image.set_pixel(x, y, Color(v, v, v * 1.05))
+	_cache["carbon_fiber"] = _finish(image)
+	return _cache["carbon_fiber"]
+
+
+## Carbon fibre normal map.
+static func carbon_fiber_normal() -> ImageTexture:
+	if _cache.has("carbon_fiber_normal"):
+		return _cache["carbon_fiber_normal"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var weave := ((int(x / 2) + int(y / 2)) % 2) == 0
+			var nx := 0.5 + (0.12 if weave else -0.12)
+			var ny := 0.5 + (-0.12 if weave else 0.12)
+			image.set_pixel(x, y, Color(clampf(nx,0.0,1.0), clampf(ny,0.0,1.0), 0.85))
+	_cache["carbon_fiber_normal"] = _finish(image)
+	return _cache["carbon_fiber_normal"]
+
+
+## Carbon fibre roughness.
+static func carbon_fiber_roughness() -> ImageTexture:
+	if _cache.has("carbon_fiber_roughness"):
+		return _cache["carbon_fiber_roughness"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.45, 0.45, 0.45))
+	_cache["carbon_fiber_roughness"] = _finish(image)
+	return _cache["carbon_fiber_roughness"]
+
+
+## Ventilated brake rotor texture.
+static func brake_rotor() -> ImageTexture:
+	if _cache.has("brake_rotor"):
+		return _cache["brake_rotor"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var centre := Vector2(size * 0.5, size * 0.5)
+	for y in size:
+		for x in size:
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(centre) / (size * 0.5)
+			var col := Color(0.18, 0.18, 0.20)
+			if d > 0.25 and d < 0.92:
+				col = Color(0.55, 0.56, 0.60)
+				# drilled holes
+				var ang := atan2(y - size * 0.5, x - size * 0.5)
+				if (int((ang + PI) * 8.0) % 2 == 0) and d > 0.45 and d < 0.82:
+					col = Color(0.12, 0.12, 0.14)
+			image.set_pixel(x, y, col)
+	_cache["brake_rotor"] = _finish(image)
+	return _cache["brake_rotor"]
+
+
+## Headlight emission mask.
+static func light_mask_head() -> ImageTexture:
+	if _cache.has("light_mask_head"):
+		return _cache["light_mask_head"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	image.fill(Color(0,0,0))
+	# two headlight rectangles
+	for rx in [16, 76]:
+		for yy in range(40, 88):
+			for xx in range(rx, rx + 36):
+				image.set_pixel(xx, yy, Color(1,1,1))
+	_cache["light_mask_head"] = _finish(image)
+	return _cache["light_mask_head"]
+
+
+## Taillight emission mask.
+static func light_mask_tail() -> ImageTexture:
+	if _cache.has("light_mask_tail"):
+		return _cache["light_mask_tail"]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGB8)
+	image.fill(Color(0,0,0))
+	for rx in [12, 72]:
+		for yy in range(44, 84):
+			for xx in range(rx, rx + 44):
+				image.set_pixel(xx, yy, Color(1,1,1))
+	_cache["light_mask_tail"] = _finish(image)
+	return _cache["light_mask_tail"]
+
+
 static func _finish(image: Image) -> ImageTexture:
 	image.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(image)
 	return texture
+

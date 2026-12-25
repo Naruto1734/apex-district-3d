@@ -151,10 +151,11 @@ func _physics_process(delta: float) -> void:
 	for i in _anchors.size():
 		(_anchors[i] as Marker3D).global_position = positions[i]
 
-	# Exterior cameras clamp against buildings and walls with a short ray.
+	# Every camera clamps against buildings and walls, so the lens never sits
+	# inside a building. Seat mode uses a smaller clearance because the eye
+	# sits close to the car body.
 	_clear_from = car_pos + up * 1.3
-	if mode != Mode.SEAT:
-		desired = _clear_point(_clear_from, desired)
+	desired = _clear_point(_clear_from, desired)
 
 	# Smooth move and look point, faster in Seat mode.
 	var smoothing: float = 1.0 - exp(-(12.0 if mode == Mode.SEAT else (8.0 if mode == Mode.CHASE else 7.0)) * delta)
@@ -167,8 +168,7 @@ func _physics_process(delta: float) -> void:
 		global_position = global_position.lerp(desired, smoothing)
 		_look_point = _look_point.lerp(look, smoothing)
 	# Final wall clamp on the smoothed position so the lens never clips inside.
-	if mode != Mode.SEAT:
-		global_position = _clear_point(_clear_from, global_position)
+	global_position = _clear_point(_clear_from, global_position)
 
 	if global_position.distance_to(_look_point) > 0.05:
 		look_at(_look_point, Vector3.UP)
@@ -183,25 +183,34 @@ func _physics_process(delta: float) -> void:
 		camera.rotation.z = _roll
 
 
-## Shorten the camera ray if a wall or building is between the car and the
-## wanted camera point. Returns the safe point.
+## Shorten the camera path if a wall, building or crate is between the car
+## and the wanted camera point. A sphere sweep keeps the lens clear of
+## corners and never lets the camera end up past a wall. Returns the safe
+## point.
 func _clear_point(from: Vector3, to: Vector3) -> Vector3:
 	var space := get_world_3d().direct_space_state if is_inside_tree() else null
 	if space == null:
 		return to
-	var direction := to - from
-	var length := direction.length()
-	if length < 0.1:
+	var motion := to - from
+	var length := motion.length()
+	if length < 0.04:
 		return to
-	direction /= length
 	var exclude: Array = []
 	if target is PhysicsBody3D:
 		exclude.append((target as PhysicsBody3D).get_rid())
-	var query := PhysicsRayQueryParameters3D.create(from, to, 1, exclude)
-	query.collide_with_areas = false
-	var hit := space.intersect_ray(query)
-	if hit.is_empty():
-		return to
-	var hit_distance: float = from.distance_to(hit.position)
-	var safe_distance: float = clampf(hit_distance - 0.45, 0.6, length)
-	return from + direction * safe_distance
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.10 if mode == Mode.SEAT else 0.30
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), from)
+	params.motion = motion
+	params.collision_mask = 1
+	params.collide_with_bodies = true
+	params.collide_with_areas = false
+	params.exclude = exclude
+	var result := space.cast_motion(params)
+	if result.size() == 2 and float(result[0]) < 1.0:
+		# result[0] is the safe fraction: stop just before the first touch.
+		var safe_distance: float = maxf(length * float(result[0]) - 0.04, 0.0)
+		return from + motion.normalized() * safe_distance
+	return to
