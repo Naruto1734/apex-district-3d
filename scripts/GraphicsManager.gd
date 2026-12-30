@@ -174,16 +174,15 @@ func _apply_ultra_high_pipeline(game: Node, enable: bool) -> void:
 	if game != null and game.has_method("get_viewport"):
 		viewport = game.get_viewport()
 
-	# --- Tone mapping & color pipeline ---
+	# --- Tone mapping & color pipeline: ACES on every tier ---
 	if env != null:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		if enable:
-			env.tonemap_mode = Environment.TONE_MAPPER_ACES
 			env.tonemap_exposure = 1.0
 			env.tonemap_white = 6.0
 		else:
-			env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-			env.tonemap_exposure = 0.95
-			env.tonemap_white = 1.0
+			env.tonemap_exposure = 0.90
+			env.tonemap_white = 4.0
 		env.adjustment_enabled = true
 		if enable:
 			env.adjustment_contrast = 1.08
@@ -203,24 +202,26 @@ func _apply_ultra_high_pipeline(game: Node, enable: bool) -> void:
 			env.fog_sun_scatter = 0.25
 			env.fog_aerial_perspective = 0.45
 			env.fog_sky_affect = 0.4
-			env.volumetric_fog_enabled = true
+		else:
+			env.fog_density = 0.0020
+
+		# Forward+ only features. On the Compatibility renderer these are
+		# replaced by planar reflections, contact AO and the ground-mist pass.
+		var forward_plus: bool = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+		env.volumetric_fog_enabled = enable and forward_plus
+		if env.volumetric_fog_enabled:
 			env.volumetric_fog_density = 0.02
 			env.volumetric_fog_albedo = Color(0.7, 0.75, 0.85)
 			env.volumetric_fog_anisotropy = 0.3
 			env.volumetric_fog_length = 64.0
-		else:
-			env.fog_density = 0.0020
-			env.volumetric_fog_enabled = false
-
-		# --- Reflections & contact depth ---
-		env.ssr_enabled = enable
-		if enable:
+		env.ssr_enabled = enable and forward_plus
+		if env.ssr_enabled:
 			env.ssr_max_steps = 64
 			env.ssr_fade_in = 0.15
 			env.ssr_fade_out = 2.0
 			env.ssr_depth_tolerance = 0.2
-		env.ssao_enabled = enable
-		if enable:
+		env.ssao_enabled = enable and forward_plus
+		if env.ssao_enabled:
 			env.ssao_radius = 1.0
 			env.ssao_intensity = 1.2
 			env.ssao_power = 1.5
@@ -228,28 +229,15 @@ func _apply_ultra_high_pipeline(game: Node, enable: bool) -> void:
 			env.ssao_horizon = 0.06
 			env.ssao_sharpness = 0.98
 			env.ssao_light_affect = 0.2
-		env.ssil_enabled = enable
-		if enable:
+		env.ssil_enabled = enable and forward_plus
+		if env.ssil_enabled:
 			env.ssil_radius = 5.0
 			env.ssil_intensity = 0.8
 			env.ssil_sharpness = 0.98
 			env.ssil_normal_rejection = 1.0
 
-		# --- Post-processing: selective HDR bloom ---
-		env.glow_enabled = true
-		if enable:
-			env.glow_intensity = 0.8
-			env.glow_strength = 1.0
-			env.glow_bloom = 0.15
-			env.glow_hdr_threshold = 1.2
-			env.glow_hdr_scale = 2.0
-			env.glow_hdr_luminance_cap = 12.0
-			env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-		else:
-			env.glow_hdr_threshold = 1.0
-
-		# Sky radiance size.
-		if env.sky != null and enable:
+		# Sky radiance size: sharper image-based lighting on desktop.
+		if env.sky != null and enable and not Settings.is_mobile():
 			env.sky.radiance_size = Sky.RADIANCE_SIZE_256
 
 	# --- Sky, sun & cascaded shadows ---
@@ -268,7 +256,7 @@ func _apply_ultra_high_pipeline(game: Node, enable: bool) -> void:
 	# --- Reflections & contact depth: probe with box projection ---
 	if game != null:
 		var probe = game.get_node_or_null("UltraReflectionProbe")
-		if enable:
+		if enable and RenderingServer.get_current_rendering_method() != "gl_compatibility":
 			if probe == null:
 				var rp := ReflectionProbe.new()
 				rp.name = "UltraReflectionProbe"
@@ -316,9 +304,9 @@ func _load_ultra_shaders(enable: bool) -> void:
 		if rs != null:
 			_road_mat = ShaderMaterial.new()
 			_road_mat.shader = rs
-			_road_mat.set_shader_parameter("roughness_dry", 0.85)
+			_road_mat.set_shader_parameter("roughness_dry", 0.78)
 			_road_mat.set_shader_parameter("roughness_wet", 0.12)
-			_road_mat.set_shader_parameter("wetness", 0.3)
+			_road_mat.set_shader_parameter("wetness", 0.0)
 	else:
 		_clearcoat_mat = null
 		_road_mat = null

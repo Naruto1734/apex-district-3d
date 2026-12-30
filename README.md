@@ -3,7 +3,7 @@
 Engine: **Godot 4.x (GDScript)**. One small test arena that proves the core loop:
 drive → hit a speed trap → drift for cash → drive to the garage → buy/upgrade.
 
-Current build: **Alpha 2.5** (shown on the HUD, in the lobby and in the pause menu).
+Current build: **Alpha 2.6** (shown on the HUD, in the lobby and in the pause menu).
 
 ## Install the APK on a phone
 
@@ -360,6 +360,55 @@ day-night, presets, developer code) and makes the game touch-first for phones.
   out inside the display safe area for notches and rounded corners.
 - All pads release on touch end, resize, pause, app focus loss and window
   focus loss. Desktop key hints are gone from the HUD and menus.
+
+## Alpha 2.6 update
+
+Alpha 2.6 is a visual and UI pass, and fixes five bugs found in Alpha 2.5.
+
+**Bug fixes**
+
+- **Nitro button** (`scripts/HUD.gd`): NITRO has its own button and charge
+  meter below RESET and PAUSE. Hold it to boost; let go to stop. While boost
+  is on, the label reads BOOST and the meter turns amber.
+- **Map** (`scripts/MapPanel.gd`): the map no longer shows a blank dark panel.
+  It draws the real roads of the world, plus the city grid, landmarks, the
+  car arrow and the destination pin with a dashed route. Tap to set a
+  destination. Drag, pinch or use the mouse wheel to pan and zoom. A large
+  dark ground slab stops a grey strip from showing at the edge when zoomed out.
+- **Roads** (`shaders/road_wetness_pbr.gdshader`, `shaders/road_marking.gdshader`,
+  `scripts/world/WorldMaterials.gd`): roads and city ground share one dark
+  aggregate surface (#23262b dry, #14171c damp). Roughness drops on wet areas
+  and tyre tracks. Rain adds puddles. Lane lines, crosswalks, stop bars and
+  arrows are separate crisp decals in off-white and muted yellow. Fog is capped
+  so the far road stays visible.
+- **Curbs and snapping** (`scripts/world/RoadMesh.gd`, `scripts/world/ZoneLayout.gd`,
+  `scripts/world/ChunkBatcher.gd`, `scripts/Car.gd`): kerbs are #6c7075 with a
+  bevel and a small ramp for the car, over a darker sidewalk. Buildings, props,
+  lights and containers sit on the lowest ground under their footprint instead
+  of floating. The car no longer snags on kerbs or lane markings, and wheel
+  probes read the true ground height.
+- **Garage and Shop** (`scripts/HUD.gd`): the modal has a dark backdrop,
+  bordered rows, owned (green) and in-use (blue) states, upgrade cards, and
+  paint chips with an active marker.
+
+**Visual upgrades**
+
+- **Sky and light** (`scripts/DayNight.gd`, `scripts/daynight_sky.gdshader`,
+  `assets/sky/`): HDRI day and night skies, a soft moon fill light after
+  sunset, and brighter ambient light at night.
+- **Terrain** (`shaders/terrain_splat.gdshader`): rock detail, parallax offset
+  and tri-planar mapping on steep slopes.
+- **Water** (`scripts/PlanarReflection.gd`, `shaders/world_water.gdshader`,
+  `scripts/world/WaterBuilder.gd`): real planar reflection, plus ripples from
+  rain.
+- **Foliage and lamps** (`shaders/foliage_wind.gdshader`, `shaders/light_cone.gdshader`):
+  trees sway in the wind with light through the leaves, and street lamps show
+  soft light cones at night.
+- **Screen effects** (`scripts/GraphicsExtras.gd`, `shaders/post_fx.gdshader`):
+  heat haze, speed blur, god rays and a colour grade on desktop; dust,
+  fireflies, low ground mist and factory smoke in the world.
+- **Camera** (`scripts/CameraRig.gd`): the view widens a little under nitro,
+  with a small camera shake at speed.
 
 ## Alpha 2.5 update
 

@@ -19,34 +19,74 @@ var shadow_allowed := true
 var base_ambient := 0.26
 var night_factor := 0.0
 var rain := false
+var sun_direction := Vector3(0.3, 0.8, 0.3)
+var cloud_strength := 0.35
+var atmosphere_strength := 0.8
 
 # Keyframes around the clock: hour, sky top, horizon, sun energy, sun colour,
 # ambient multiplier, fog colour, fog energy, sunset glow, night light factor.
 const KEYS: Array = [
-	{"h": 0.0, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 0.55, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
-	{"h": 4.8, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.05, 0.06, 0.11), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 0.55, "fog": Color(0.07, 0.08, 0.13), "fe": 0.40, "glow": 0.0, "night": 1.0},
-	{"h": 5.5, "top": Color(0.16, 0.22, 0.44), "hor": Color(0.85, 0.55, 0.42), "sun": 0.75, "sc": Color(1.0, 0.72, 0.52), "amb": 0.80, "fog": Color(0.82, 0.62, 0.52), "fe": 0.50, "glow": 0.75, "night": 0.6},
+	{"h": 0.0, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 2.00, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
+	{"h": 4.8, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.05, 0.06, 0.11), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 2.00, "fog": Color(0.07, 0.08, 0.13), "fe": 0.40, "glow": 0.0, "night": 1.0},
+	{"h": 5.5, "top": Color(0.16, 0.22, 0.44), "hor": Color(0.85, 0.55, 0.42), "sun": 0.75, "sc": Color(1.0, 0.72, 0.52), "amb": 1.20, "fog": Color(0.82, 0.62, 0.52), "fe": 0.50, "glow": 0.75, "night": 0.6},
 	{"h": 6.8, "top": Color(0.15, 0.36, 0.70), "hor": Color(0.68, 0.78, 0.88), "sun": 1.35, "sc": Color(1.0, 0.92, 0.82), "amb": 0.95, "fog": Color(0.70, 0.75, 0.82), "fe": 0.55, "glow": 0.15, "night": 0.0},
 	{"h": 9.0, "top": Color(0.16, 0.40, 0.76), "hor": Color(0.70, 0.80, 0.90), "sun": 1.50, "sc": Color(1.0, 0.96, 0.88), "amb": 1.00, "fog": Color(0.66, 0.72, 0.80), "fe": 0.55, "glow": 0.0, "night": 0.0},
 	{"h": 16.0, "top": Color(0.16, 0.40, 0.76), "hor": Color(0.70, 0.80, 0.90), "sun": 1.50, "sc": Color(1.0, 0.96, 0.88), "amb": 1.00, "fog": Color(0.66, 0.72, 0.80), "fe": 0.55, "glow": 0.0, "night": 0.0},
 	{"h": 17.6, "top": Color(0.18, 0.24, 0.50), "hor": Color(0.95, 0.52, 0.28), "sun": 1.10, "sc": Color(1.0, 0.60, 0.30), "amb": 0.90, "fog": Color(0.88, 0.56, 0.40), "fe": 0.52, "glow": 1.0, "night": 0.15},
-	{"h": 19.0, "top": Color(0.06, 0.08, 0.22), "hor": Color(0.36, 0.26, 0.44), "sun": 0.25, "sc": Color(0.90, 0.50, 0.35), "amb": 0.68, "fog": Color(0.30, 0.26, 0.38), "fe": 0.45, "glow": 0.50, "night": 0.85},
-	{"h": 20.2, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 0.55, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
-	{"h": 24.0, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 0.55, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
+	{"h": 19.0, "top": Color(0.06, 0.08, 0.22), "hor": Color(0.36, 0.26, 0.44), "sun": 0.25, "sc": Color(0.90, 0.50, 0.35), "amb": 1.40, "fog": Color(0.30, 0.26, 0.38), "fe": 0.45, "glow": 0.50, "night": 0.85},
+	{"h": 20.2, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 2.00, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
+	{"h": 24.0, "top": Color(0.015, 0.02, 0.05), "hor": Color(0.04, 0.05, 0.10), "sun": 0.0, "sc": Color(1.0, 0.96, 0.88), "amb": 2.00, "fog": Color(0.06, 0.07, 0.12), "fe": 0.40, "glow": 0.0, "night": 1.0},
 ]
 
 
 func _ready() -> void:
-	# One DirectionalLight3D only (the sun). The old separate moon light is gone:
-	# at night the sun fades out and the sky shader draws the moon and stars.
-	moon_light = null
+	# The sun is the only shadow-casting light. A weak, shadowless blue moon
+	# fill light keeps the world and the car readable after sunset.
+	moon_light = DirectionalLight3D.new()
+	moon_light.name = "MoonFill"
+	moon_light.light_color = Color(0.60, 0.72, 1.0)
+	moon_light.light_energy = 0.0
+	moon_light.light_specular = 0.35
+	moon_light.shadow_enabled = false
+	moon_light.visible = false
+	add_child(moon_light)
+	_apply_hdri()
 	set_time(hour)
+
+
+## Load the day and night HDRI panoramas into a sky material (when present).
+func _load_hdri_into(mat: ShaderMaterial) -> void:
+	var entries: Array = [
+		["res://assets/sky/apex_day.hdr", "hdri_sky", "hdri_strength"],
+		["res://assets/sky/apex_night.hdr", "hdri_night_sky", "hdri_night_strength"],
+	]
+	for e in entries:
+		if ResourceLoader.exists(e[0]):
+			var tex = load(e[0])
+			if tex is Texture2D:
+				mat.set_shader_parameter(e[1], tex)
+				mat.set_shader_parameter(e[2], 1.0)
+
+
+## Feed the HDRI panorama bases to the sky material (if the textures exist).
+func _apply_hdri() -> void:
+	if sky_material == null:
+		return
+	_load_hdri_into(sky_material)
+
+
+## Sky quality hook from Game._apply_graphics: procedural cloud layer strength
+## and analytical atmospheric scattering strength.
+func set_sky_extras(clouds: float, atmosphere: float) -> void:
+	cloud_strength = clampf(clouds, 0.0, 1.0)
+	atmosphere_strength = clampf(atmosphere, 0.0, 1.5)
 
 
 ## Build the sky material from the lightweight sky shader.
 func create_sky() -> Sky:
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = preload("res://scripts/daynight_sky.gdshader")
+	_load_hdri_into(sky_material)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -117,6 +157,7 @@ func _apply_frame() -> void:
 	# Sun path: rises in the east (+X) at 6, peaks at 12, sets in the west at 18.
 	var theta := (hour - 6.0) / 12.0 * PI
 	var sun_dir := Vector3(cos(theta), sin(theta), 0.32).normalized()
+	sun_direction = sun_dir
 	# Moon sits roughly opposite the sun.
 	var moon_theta := theta + PI
 	var moon_dir := Vector3(cos(moon_theta), sin(moon_theta), -0.28).normalized()
@@ -131,7 +172,7 @@ func _apply_frame() -> void:
 	if moon_light != null:
 		_aim(moon_light, moon_dir)
 		moon_light.visible = night_factor > 0.02
-		moon_light.light_energy = 0.34 * night_factor
+		moon_light.light_energy = 0.55 * night_factor
 
 	if fill_light != null:
 		fill_light.light_energy = 0.28 * (1.0 - night_factor * 0.7)
@@ -153,6 +194,8 @@ func _apply_frame() -> void:
 		sky_material.set_shader_parameter("moon_strength", night_factor)
 		sky_material.set_shader_parameter("star_strength", clampf((night_factor - 0.25) / 0.75, 0.0, 1.0) * 0.85)
 		sky_material.set_shader_parameter("horizon_glow", k.glow)
+		sky_material.set_shader_parameter("cloud_strength", cloud_strength)
+		sky_material.set_shader_parameter("atmosphere_strength", atmosphere_strength)
 
 	if world != null and world.has_method("set_night"):
 		world.set_night(night_factor)

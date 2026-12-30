@@ -4,6 +4,7 @@ extends RefCounted
 ## so a chunk always rebuilds the same way after it is unloaded.
 
 const C = preload("res://scripts/world/MapConfig.gd")
+const RoadMesh = preload("res://scripts/world/RoadMesh.gd")
 
 const FARM_SITES: Array = [
 	{"p": Vector2(-1500, 980), "r": 0.30}, {"p": Vector2(-1030, 1180), "r": -0.55},
@@ -95,7 +96,7 @@ func plan(c: Vector2i, terrain, roads, density: float) -> Dictionary:
 	_plan_harbor(c, terrain, out)
 	_plan_nature(c, terrain, out, density)
 	_plan_ramps(c, terrain, roads, out)
-	_plan_markings(c, terrain, out)
+	_plan_markings(c, terrain, roads, out)
 	return out
 
 
@@ -105,8 +106,9 @@ func _add_building(out: Dictionary, key: String, variant: int, x: float, z: floa
 		return false
 	if terrain.water_weight(x, z) > 0.35:
 		return false
-	var y: float = terrain.height(x, z) if y_override < -9000.0 else y_override
-	out.buildings.append({"key": key, "variant": variant, "x": x, "z": z, "y": y, "rot": rot})
+	var snap: bool = y_override < -9000.0
+	var y: float = terrain.height(x, z) if snap else y_override
+	out.buildings.append({"key": key, "variant": variant, "x": x, "z": z, "y": y, "rot": rot, "snap": snap})
 	return true
 
 
@@ -282,6 +284,10 @@ func _plan_harbor(c: Vector2i, terrain, out: Dictionary) -> void:
 			if terrain.corridor_weight(x, z) > 0.05 or terrain.water_weight(x, z) > 0.1:
 				continue
 			var gy: float = terrain.height(x, z)
+			# Snap the stack to the lowest footprint corner so boxes never float.
+			for corner in [Vector2(-3.2, -1.4), Vector2(3.2, -1.4), Vector2(3.2, 1.4), Vector2(-3.2, 1.4)]:
+				gy = minf(gy, terrain.height(x + float(corner.x), z + float(corner.y)))
+			gy -= 0.04
 			var stack := rng.randi_range(1, 3)
 			for h in stack:
 				out.containers.append({
@@ -358,7 +364,15 @@ func _plan_ramps(c: Vector2i, terrain, roads, out: Dictionary) -> void:
 			out.ramps.append({"x": pos.x, "z": pos.y, "y": terrain.height(pos.x, pos.y), "rot": atan2(dir.x, dir.y)})
 
 
-func _plan_markings(c: Vector2i, terrain, out: Dictionary) -> void:
+func _near_city_cross(x: float, z: float, margin: float) -> bool:
+	if C.city_weight(x, z) < 0.05:
+		return false
+	var ix: int = clampi(int(round((x - C.CITY_X0) / C.CITY_STEP)), 0, C.CITY_LINES_X - 1)
+	var iz: int = clampi(int(round((z - C.CITY_Z0) / C.CITY_STEP)), 0, C.CITY_LINES_Z - 1)
+	return absf(x - C.city_x(ix)) < margin and absf(z - C.city_z(iz)) < margin
+
+
+func _plan_markings(c: Vector2i, terrain, roads, out: Dictionary) -> void:
 	if _is_city_chunk(c):
 		for i in C.CITY_LINES_X:
 			for j in C.CITY_LINES_Z:
@@ -367,11 +381,17 @@ func _plan_markings(c: Vector2i, terrain, out: Dictionary) -> void:
 				if C.chunk_of_xz(x, z) != c:
 					continue
 				out.pads.append({"x": x, "z": z, "y": C.CITY_FLAT_Y + 0.085, "size": 16.5})
-				var y: float = C.CITY_FLAT_Y + 0.09
+				# Decals sit above the road crown (0.07 m) with a 3.5 cm gap.
+				var y: float = C.CITY_FLAT_Y + 0.105
 				_mark(out, "crosswalk", x, z + 11.4, y, 0.0, 12.0, 4.0)
 				_mark(out, "crosswalk", x, z - 11.4, y, PI, 12.0, 4.0)
 				_mark(out, "crosswalk", x + 11.4, z, y, PI * 0.5, 12.0, 4.0)
 				_mark(out, "crosswalk", x - 11.4, z, y, -PI * 0.5, 12.0, 4.0)
+				# Stop bars ahead of each crosswalk on the approaching lanes.
+				_mark(out, "stop_line", x + 3.6, z + 14.7, y, 0.0, 6.8, 0.60)
+				_mark(out, "stop_line", x - 3.6, z - 14.7, y, 0.0, 6.8, 0.60)
+				_mark(out, "stop_line", x + 14.7, z - 3.6, y, PI * 0.5, 6.8, 0.60)
+				_mark(out, "stop_line", x - 14.7, z + 3.6, y, PI * 0.5, 6.8, 0.60)
 				_mark(out, "arrow_straight_right", x + 3.6, z + 20.0, y, 0.0, 2.6, 6.4)
 				_mark(out, "arrow_straight_right", x - 3.6, z - 20.0, y, PI, 2.6, 6.4)
 				_mark(out, "arrow_straight_right", x - 20.0, z + 3.6, y, -PI * 0.5, 2.6, 6.4)
@@ -384,5 +404,77 @@ func _plan_markings(c: Vector2i, terrain, out: Dictionary) -> void:
 		var p: Vector2 = ac + ad * (float(k) * 30.0)
 		if C.chunk_of_xz(p.x, p.y) != c:
 			continue
-		_mark(out, "stop_line", p.x, p.y, C.AIRBASE_Y + 0.075, yaw, 5.2, 1.25)
-	# Apron edge line strips are left to the triplanar urban ground.
+		_mark(out, "stop_line", p.x, p.y, C.AIRBASE_Y + 0.085, yaw, 5.2, 1.25)
+	# Lane lines (dashes, edge lines, double yellow centres) in the same decal pass.
+	if roads != null:
+		_plan_lane_lines(c, roads, out)
+
+
+## Lane lines for avenues and the highway, emitted as decal quads only (never
+## baked into the base road mesh).
+func _plan_lane_lines(c: Vector2i, roads, out: Dictionary) -> void:
+	for r in roads.routes:
+		var cls: String = String(r.get("cls", ""))
+		if cls != "avenue" and cls != "highway":
+			continue
+		var prof: Dictionary = RoadMesh.PROFILES.get(cls, RoadMesh.PROFILES["avenue"])
+		var hw: float = float(prof.width) * 0.5
+		var crown: float = float(prof.crown)
+		var pts: PackedVector2Array = r.pts
+		var ys: PackedFloat32Array = r.y
+		var ds: PackedFloat32Array = r.dist
+		var count: int = int(r.count)
+		if count < 2:
+			continue
+		var lines: Array = []
+		if cls == "avenue":
+			lines = [
+				{"name": "yellow_double_line", "lat": 0.0, "w": 0.34, "dash": 0.0},
+				{"name": "lane_dash", "lat": 3.7, "w": 0.16, "dash": 9.0},
+				{"name": "lane_dash", "lat": -3.7, "w": 0.16, "dash": 9.0},
+			]
+		else:
+			lines = [
+				{"name": "yellow_double_line", "lat": 0.0, "w": 0.34, "dash": 0.0},
+				{"name": "lane_dash", "lat": 3.0, "w": 0.16, "dash": 12.0},
+				{"name": "lane_dash", "lat": -3.0, "w": 0.16, "dash": 12.0},
+				{"name": "lane_dash", "lat": 6.0, "w": 0.16, "dash": 12.0},
+				{"name": "lane_dash", "lat": -6.0, "w": 0.16, "dash": 12.0},
+				{"name": "lane_solid", "lat": 8.45, "w": 0.14, "dash": 0.0},
+				{"name": "lane_solid", "lat": -8.45, "w": 0.14, "dash": 0.0},
+			]
+		for line in lines:
+			var lat: float = float(line.lat)
+			var lw: float = float(line.w)
+			var dash: float = float(line.dash)
+			var lname: String = String(line.name)
+			var seg_len: float = dash if dash > 0.0 else 14.0
+			var gap: float = dash if dash > 0.0 else 0.0
+			var crown_at: float = crown * clampf(1.0 - absf(lat) / hw, 0.30, 1.0)
+			var next_start: float = 4.0
+			for i in count:
+				var da: float = ds[i]
+				if da < next_start:
+					continue
+				var target_d: float = da + seg_len
+				var j: int = i
+				while j < count and ds[j] < target_d:
+					j += 1
+				if j <= i:
+					j = mini(i + 1, count)
+				next_start = ds[j] + gap
+				var pa: Vector2 = pts[i]
+				var pb: Vector2 = pts[j]
+				var seg := pb - pa
+				if seg.length() < 0.05:
+					continue
+				var dir := seg.normalized()
+				var right := Vector2(-dir.y, dir.x)
+				var mid: Vector2 = (pa + pb) * 0.5
+				var pos: Vector2 = mid + right * lat
+				if C.chunk_of_xz(pos.x, pos.y) != c:
+					continue
+				if cls == "avenue" and _near_city_cross(pos.x, pos.y, 24.0):
+					continue
+				var yy: float = (ys[i] + ys[j]) * 0.5 + crown_at + 0.035
+				_mark(out, lname, pos.x, pos.y, yy, atan2(dir.x, dir.y), lw, maxf(seg.length() - 0.25, 0.4))

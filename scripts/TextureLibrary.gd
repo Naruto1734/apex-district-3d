@@ -196,6 +196,31 @@ static func rim() -> ImageTexture:
 	return CAR_ART.rim()
 
 
+## Radial wheel motion-blur disc: transparent centre and rim, soft rotating
+## streaks between the spokes so a fast wheel reads as spinning blur.
+static func wheel_blur() -> ImageTexture:
+	if _cache.has("wheel_blur"):
+		return _cache["wheel_blur"]
+	var size := 64
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var dx := float(x) - float(size - 1) * 0.5
+			var dy := float(y) - float(size - 1) * 0.5
+			var r := sqrt(dx * dx + dy * dy) / (float(size) * 0.5)
+			if r < 0.24 or r > 0.98:
+				image.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+				continue
+			var ang := atan2(dy, dx)
+			var streak := 0.5 + 0.5 * sin(ang * 16.0 + r * 15.0)
+			var alpha := smoothstep(0.22, 0.34, r) * (1.0 - smoothstep(0.84, 0.98, r))
+			alpha *= 0.42 + 0.38 * streak
+			var v := 0.58 + 0.34 * streak
+			image.set_pixel(x, y, Color(v, v, v * 1.04, alpha))
+	_cache["wheel_blur"] = _finish(image)
+	return _cache["wheel_blur"]
+
+
 ## ------------------------------------------------------------------ city --
 ## Facade textures come in pairs: the lit day texture and a matching emission
 ## texture (bright windows on black) for the night glow. Both are 64 x 64 and

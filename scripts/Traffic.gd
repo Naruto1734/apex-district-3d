@@ -19,6 +19,7 @@ const CAR_COLORS: Array[Color] = [
 ]
 
 const TEX = preload("res://scripts/TextureLibrary.gd")
+const WMAT = preload("res://scripts/world/WorldMaterials.gd")
 
 var player: Node3D = null
 var ground: Callable = Callable()   # ground height callback: func(x, z) -> float
@@ -31,6 +32,7 @@ var spawn_max := 200.0
 var _pool: Array = []          # [{body, lane, dist, cruise, active}]
 var _rng := RandomNumberGenerator.new()
 var _lanes_built := false
+var _spawn_retry := 0.0
 
 # Shared materials: all 10 NPC cars use these, not one copy per car.
 var _paint_materials: Array = []
@@ -87,13 +89,16 @@ func _build_lanes() -> void:
 		var pts: PackedVector2Array = lane.points
 		var lengths := PackedFloat32Array()
 		var total := 0.0
+		var max_segment := 0.0
 		var count := pts.size()
 		for i in count:
 			var d: float = pts[i].distance_to(pts[(i + 1) % count])
 			lengths.append(d)
 			total += d
+			max_segment = maxf(max_segment, d)
 		lane["lengths"] = lengths
 		lane["total"] = total
+		lane["max_segment"] = max_segment
 	_lanes_built = true
 
 
@@ -217,6 +222,16 @@ func _build_car_visual(body: CharacterBody3D, index: int) -> void:
 	rear.position = Vector3(0.0, 0.68, 2.11)
 	body.add_child(rear)
 
+	# Soft contact-AO blob under the NPC car.
+	var shadow := MeshInstance3D.new()
+	var sq := QuadMesh.new()
+	sq.size = Vector2(1.0, 1.0)
+	sq.material = WMAT.contact_shadow_material()
+	shadow.mesh = sq
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shadow.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(2.3, 4.8, 1.0)), Vector3(0.0, 0.07, 0.0))
+	body.add_child(shadow)
+
 
 func _physics_process(delta: float) -> void:
 	if not _lanes_built or player == null or lanes.is_empty():
@@ -238,24 +253,54 @@ func _physics_process(delta: float) -> void:
 			continue
 		active += 1
 
-	# Fill empty slots with cars placed on a lane near the player.
-	var index := 0
-	while active < max_active and index < _pool.size():
-		var item: Dictionary = _pool[index]
-		index += 1
-		if bool(item.active):
-			continue
-		if _activate(item, player_xz):
-			active += 1
+	# Fill empty slots with cars placed on a lane near the player. When no
+	# lane can reach the player, wait before trying again: scanning every lane
+	# for every empty slot each physics tick is costly and never succeeds.
+	_spawn_retry = maxf(_spawn_retry - delta, 0.0)
+	if active < max_active and _spawn_retry <= 0.0:
+		var candidates: Array = _candidate_lanes(player_xz)
+		if candidates.is_empty():
+			_spawn_retry = 0.35
+		else:
+			var spawned := 0
+			var index := 0
+			while active < max_active and index < _pool.size():
+				var item: Dictionary = _pool[index]
+				index += 1
+				if bool(item.active):
+					continue
+				if _activate(item, player_xz, candidates):
+					active += 1
+					spawned += 1
+			if spawned == 0:
+				_spawn_retry = 0.35
 
 	for item in _pool:
 		if bool(item.active):
 			_drive(item, delta)
 
 
-func _activate(item: Dictionary, player_xz: Vector2) -> bool:
-	var choices: Array = []
+## Lane indexes whose loop has at least one point within spawn range of the
+## player. A vertex within spawn_max plus the longest segment guarantees the
+## whole lane cannot be in range, so distant lanes are skipped without sampling.
+func _candidate_lanes(player_xz: Vector2) -> Array:
+	var result: Array = []
 	for lane_index in lanes.size():
+		var lane: Dictionary = lanes[lane_index]
+		var pts: PackedVector2Array = lane.points
+		var reach: float = spawn_max + float(lane.get("max_segment", 0.0))
+		var reach2: float = reach * reach
+		for point in pts:
+			if point.distance_squared_to(player_xz) <= reach2:
+				result.append(lane_index)
+				break
+	return result
+
+
+func _activate(item: Dictionary, player_xz: Vector2, lane_indices: Array = []) -> bool:
+	var choices: Array = []
+	var indices: Array = lane_indices if not lane_indices.is_empty() else range(lanes.size())
+	for lane_index in indices:
 		var lane: Dictionary = lanes[lane_index]
 		for trial in 10:
 			var d: float = _rng.randf() * float(lane.total)

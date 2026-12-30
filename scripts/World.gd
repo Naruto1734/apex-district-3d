@@ -87,7 +87,10 @@ func height_at(x: float, z: float) -> float:
 ## Apply a graphics preset: detail density, prop LOD bias and shadow casting.
 func set_quality(preset: int, quality: Dictionary) -> void:
 	if streamer != null:
-		streamer.set_quality(float(quality.get("density", 0.8)), float(quality.get("lod", 1.0)), bool(quality.get("shadows", true)))
+		var cones := bool(quality.get("light_cones", false))
+		if Settings.is_mobile() and preset < 2:
+			cones = false
+		streamer.set_quality(float(quality.get("density", 0.8)), float(quality.get("lod", 1.0)), bool(quality.get("shadows", true)), cones)
 
 
 ## Day-night hook (0 = day, 1 = night): window glow and lamp heads.

@@ -20,6 +20,7 @@ var imposter: ImposterBuilder
 var density := 0.8
 var lod_bias := 1.0
 var shadows_on := true
+var light_cones_on := false
 var follow: Node3D = null
 var active := Vector2i(-1, -1)
 var _last_pos := Vector2.ZERO
@@ -140,7 +141,7 @@ func _build_detail(c: Vector2i) -> void:
 		(_far[c] as Node3D).queue_free()
 		_far.erase(c)
 	var t0 := Time.get_ticks_msec()
-	var node := batcher.build_chunk(c, density, lod_bias, shadows_on)
+	var node := batcher.build_chunk(c, density, lod_bias, shadows_on, light_cones_on)
 	add_child(node)
 	_detail[c] = node
 	debug_detail_ms = float(Time.get_ticks_msec() - t0)
@@ -155,11 +156,12 @@ func _build_far(c: Vector2i) -> void:
 	debug_far_ms = float(Time.get_ticks_msec() - t0)
 
 
-func set_quality(p_density: float, p_lod_bias: float, p_shadows: bool) -> void:
-	var changed := absf(p_density - density) > 0.001 or absf(p_lod_bias - lod_bias) > 0.001
+func set_quality(p_density: float, p_lod_bias: float, p_shadows: bool, p_light_cones: bool = false) -> void:
+	var changed := absf(p_density - density) > 0.001 or absf(p_lod_bias - lod_bias) > 0.001 or p_light_cones != light_cones_on or p_shadows != shadows_on
 	density = p_density
 	lod_bias = p_lod_bias
 	shadows_on = p_shadows
+	light_cones_on = p_light_cones
 	if not changed or active.x < 0:
 		return
 	for c in _detail.keys():

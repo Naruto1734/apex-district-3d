@@ -45,12 +45,15 @@ const STOP_SPEED := 0.9            # below this the car parks, it does not creep
 
 const TEX = preload("res://scripts/TextureLibrary.gd")
 const CAR_MODEL = preload("res://scripts/CarModel.gd")
+const WMAT = preload("res://scripts/world/WorldMaterials.gd")
 
 var _wheels: Array = []            # wheel spin nodes (all four)
 var _front_hubs: Array = []        # steering nodes (front only)
 var _hub_info: Array = []          # {hub, side, front}: moved when the car changes
 var _smoke: Array = []
 var _smoke_amount := 14
+var _exhaust: CPUParticles3D = null
+var _contact_shadow: MeshInstance3D = null
 var _brake_materials: Array = []   # brake lamp materials, brightened on brake
 var _reverse_materials: Array = [] # reverse lamp materials, lit in reverse
 var _front_lamp_mats: Array = []   # low-beam lens materials
@@ -58,6 +61,10 @@ var _high_beam_mats: Array = []    # high-beam lens materials
 var _rim_material: StandardMaterial3D
 var _rotor_material: StandardMaterial3D
 var _caliper_material: StandardMaterial3D
+var _wheel_blur_mat: StandardMaterial3D = null
+var _wheel_blur_nodes: Array = []
+var _wheel_ground_y: PackedFloat32Array = PackedFloat32Array([-1.0e9, -1.0e9, -1.0e9, -1.0e9])
+var _wheel_ground_ok: Array = [false, false, false, false]
 var _rim_nodes: Array = []
 var _model_root: Node3D
 var _model_info: Dictionary = {}
@@ -128,8 +135,12 @@ func _build_collision() -> void:
 
 	_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.9, 0.8, 4.2)
+	# Slimmer, slightly raised chassis box: its underside clears kerbs and small
+	# road lips so the car never catches on a kerb edge. Ride height comes from
+	# the wheel probes and the ground clamp, which follow the road collider.
+	box.size = Vector3(1.84, 0.62, 4.15)
 	_shape.shape = box
+	_shape.position = Vector3(0.0, 0.09, 0.0)
 	add_child(_shape)
 
 
@@ -172,6 +183,52 @@ func _build_body() -> void:
 	_beam.visible = false
 	add_child(_beam)
 
+	# Exhaust puffs: a small trail behind the tail under throttle.
+	_exhaust = CPUParticles3D.new()
+	_exhaust.name = "Exhaust"
+	_exhaust.emitting = false
+	_exhaust.amount = 18
+	_exhaust.lifetime = 0.7
+	_exhaust.local_coords = false
+	_exhaust.position = Vector3(0.0, -0.10, 2.12)
+	_exhaust.direction = Vector3(0.0, 0.25, 1.0)
+	_exhaust.spread = 18.0
+	_exhaust.initial_velocity_min = 0.5
+	_exhaust.initial_velocity_max = 1.3
+	_exhaust.gravity = Vector3(0.0, 0.35, 0.0)
+	_exhaust.scale_amount_min = 0.22
+	_exhaust.scale_amount_max = 0.55
+	var egrow := Curve.new()
+	egrow.add_point(Vector2(0.0, 0.6))
+	egrow.add_point(Vector2(1.0, 1.9))
+	_exhaust.scale_amount_curve = egrow
+	var efade := Gradient.new()
+	efade.set_color(0, Color(0.62, 0.63, 0.66, 0.36))
+	efade.set_color(1, Color(0.55, 0.58, 0.62, 0.0))
+	_exhaust.color_ramp = efade
+	var emesh := QuadMesh.new()
+	emesh.size = Vector2(0.55, 0.55)
+	var emat := StandardMaterial3D.new()
+	emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	emat.albedo_color = Color(0.62, 0.63, 0.66, 0.34)
+	emat.albedo_texture = TEX.smoke()
+	emat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	emesh.material = emat
+	_exhaust.mesh = emesh
+	add_child(_exhaust)
+
+	# Soft contact-AO blob on the ground under the car (works on every tier).
+	_contact_shadow = MeshInstance3D.new()
+	_contact_shadow.name = "ContactShadow"
+	var cqm := QuadMesh.new()
+	cqm.size = Vector2(1.0, 1.0)
+	cqm.material = WMAT.contact_shadow_material()
+	_contact_shadow.mesh = cqm
+	_contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_contact_shadow.top_level = true
+	add_child(_contact_shadow)
+
 
 func _build_wheels() -> void:
 	var tyre := StandardMaterial3D.new()
@@ -206,6 +263,17 @@ func _build_wheels() -> void:
 	_caliper_material.metallic = 0.6
 	_caliper_material.roughness = 0.32
 
+	# Per-object motion blur: radial streak disc over each wheel, faded in
+	# with wheel speed so fast spokes turn into a soft spinning blur.
+	_wheel_blur_mat = StandardMaterial3D.new()
+	_wheel_blur_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_wheel_blur_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_wheel_blur_mat.albedo_color = Color(0.86, 0.88, 0.92, 0.0)
+	_wheel_blur_mat.albedo_texture = TEX.wheel_blur()
+	_wheel_blur_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_wheel_blur_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_wheel_blur_mat.disable_receive_shadows = true
+
 	var tyre_mesh := _tyre_mesh()
 	var spec: Dictionary = CAR_MODEL.spec(clampi(GameState.current_car, 0, 7))
 	var rim_mesh := _rim_mesh(int(spec.get("spokes", 5)))
@@ -232,7 +300,7 @@ func _build_wheels() -> void:
 		add_child(hub)
 		if is_front:
 			_front_hubs.append(hub)
-		_hub_info.append({"hub": hub, "side": side, "front": is_front})
+		_hub_info.append({"hub": hub, "side": side, "front": is_front, "idx": i})
 
 		# Spin node: tyre, rim, rotor.
 		var spin_node := Node3D.new()
@@ -251,6 +319,18 @@ func _build_wheels() -> void:
 		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin_node.add_child(rim)
 		_rim_nodes.append(rim)
+
+		var blur := MeshInstance3D.new()
+		var blur_quad := QuadMesh.new()
+		blur_quad.size = Vector2(0.62, 0.62)
+		blur.mesh = blur_quad
+		blur.material_override = _wheel_blur_mat
+		blur.position = Vector3(side * 0.152, 0.0, 0.0)
+		blur.rotation.y = PI * 0.5
+		blur.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		blur.visible = false
+		spin_node.add_child(blur)
+		_wheel_blur_nodes.append(blur)
 
 		var rotor := MeshInstance3D.new()
 		rotor.mesh = rotor_mesh
@@ -522,6 +602,10 @@ func set_smoke_quality(amount: int) -> void:
 			particles.amount = maxi(_smoke_amount, 1)
 			if _smoke_amount <= 0:
 				particles.emitting = false
+	if _exhaust != null:
+		_exhaust.amount = maxi(int(float(_smoke_amount) * 1.5), 1)
+		if _smoke_amount <= 0:
+			_exhaust.emitting = false
 
 
 # ---------------------------------------------------------------- physics ---
@@ -688,17 +772,27 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	wheelspin = clampf(spin_input * (1.0 - speed_ratio) + slip_speed * 0.06, 0.0, 1.0)
 
 
-## Cast a short ray under each wheel. True if at least one wheel touches ground.
+## Cast a short ray under each wheel anchor (the fixed body-space mount, not
+## the IK-shifted hub) and store the hit height for the visual suspension.
+## True if at least one wheel touches a collider.
 func _probe_wheels(state: PhysicsDirectBodyState3D) -> bool:
 	var space := state.get_space_state()
-	for wheel in _wheels:
-		var from: Vector3 = wheel.global_position
-		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 0.95, 1, [get_rid()])
-		# One wheel on the ground is enough, so stop at the first hit and save
-		# up to three raycasts every physics step on a phone.
-		if not space.intersect_ray(query).is_empty():
-			return true
-	return false
+	var grounded := false
+	for i in _hub_info.size():
+		var info: Dictionary = _hub_info[i]
+		var hub: Node3D = info.hub
+		var anchor: Vector3 = state.transform * Vector3(hub.position.x, 0.0, hub.position.z)
+		var from: Vector3 = anchor + Vector3.UP * 0.65
+		var to: Vector3 = anchor + Vector3.DOWN * 0.95
+		var query := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			_wheel_ground_ok[i] = false
+		else:
+			_wheel_ground_ok[i] = true
+			_wheel_ground_y[i] = float(hit.position.y)
+			grounded = true
+	return grounded
 
 
 # --------------------------------------------------------------- per frame --
@@ -717,9 +811,34 @@ func _physics_process(delta: float) -> void:
 	for hub in _front_hubs:
 		hub.rotation.y = _steer_angle
 
+	# Per-object wheel motion blur fades in with rolling speed and slip.
+	if _wheel_blur_mat != null:
+		var blur_a: float = clampf((absf(rolling) - 4.0) / 22.0 + wheelspin * 0.35, 0.0, 0.42)
+		_wheel_blur_mat.albedo_color.a = blur_a
+		var blur_on := blur_a > 0.015
+		for bn in _wheel_blur_nodes:
+			(bn as MeshInstance3D).visible = blur_on
+
+	# Inverse kinematics: short-travel visual suspension. Each wheel hub moves
+	# up or down so the tyre meets the collider surface (road crown, kerb ramp
+	# or sidewalk) under it. Big drops are rejected so wheels never snap to the
+	# terrain under a bridge deck.
+	for info in _hub_info:
+		var hub: Node3D = info.hub
+		var idx: int = int(info.get("idx", 0))
+		var target_y := 0.0
+		if idx < _wheel_ground_ok.size() and bool(_wheel_ground_ok[idx]):
+			var anchor: Vector3 = global_transform * Vector3(hub.position.x, 0.0, hub.position.z)
+			var diff: float = (float(_wheel_ground_y[idx]) + WHEEL_RADIUS) - anchor.y
+			if absf(diff) < 0.75:
+				target_y = clampf(diff / maxf(global_transform.basis.y.y, 0.5), -0.16, 0.16)
+		hub.position.y = lerpf(hub.position.y, target_y, clampf(12.0 * delta, 0.0, 1.0))
+
 	var smoking: bool = _smoke_amount > 0 and (wheelspin > 0.35 or slip_speed > 4.0)
 	for smoke in _smoke:
 		smoke.emitting = smoking and _grounded
+	if _exhaust != null:
+		_exhaust.emitting = controls_enabled and _grounded and Controls.throttle > 0.15
 
 	_update_lamps(rolling)
 
@@ -756,6 +875,14 @@ func _physics_process(delta: float) -> void:
 	_was_drifting = is_drifting
 
 	_last_pos = global_position
+
+	# Ground contact shadow follows the car's XZ position on the terrain.
+	if _contact_shadow != null:
+		var gy: float = global_position.y - 0.42
+		if world != null and world.has_method("height_at"):
+			gy = float(world.height_at(global_position.x, global_position.z))
+		var sb := Basis(Vector3.UP, rotation.y) * Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(2.2, 4.9, 1.0))
+		_contact_shadow.global_transform = Transform3D(sb, Vector3(global_position.x, gy + 0.06, global_position.z))
 
 	# Safety net if the car leaves the map.
 	if global_position.y < -12.0:

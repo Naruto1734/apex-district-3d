@@ -154,6 +154,11 @@ func _physics_process(delta: float) -> void:
 			look = side_look
 			fov_goal = 64.0 + 6.0 * speed_factor
 
+	# Nitro widens the view a little for a stronger sense of speed.
+	var nitro_on: bool = bool(target.get("nitro_boosting"))
+	if nitro_on:
+		fov_goal += 5.0
+
 	# Update the Marker3D anchors attached to the car.
 	var positions: Array = [chase_pos, seat_pos, right_pos, left_pos]
 	for i in _anchors.size():
@@ -189,6 +194,14 @@ func _physics_process(delta: float) -> void:
 		var roll_goal: float = (-steer * 0.028 - (0.015 if brake > 0.5 else 0.0)) if mode == Mode.SEAT else 0.0
 		_roll = lerpf(_roll, roll_goal, 1.0 - exp(-6.0 * delta))
 		camera.rotation.z = _roll
+		# Subtle speed / nitro camera shake (local offset, so the rig stays
+		# clean and the shake never feeds back into the smoothing).
+		var tt := float(Time.get_ticks_msec()) * 0.001
+		var amp: float = (0.006 + 0.022 * speed_factor) * (1.7 if nitro_on else 1.0)
+		if mode == Mode.SEAT:
+			amp *= 0.55
+		var shake := Vector3(sin(tt * 37.0), sin(tt * 43.0 + 1.3) * 0.6, sin(tt * 31.0 + 2.1)) * amp * (0.35 + 0.65 * speed_factor)
+		camera.position = shake
 
 
 ## Shorten the camera path if a wall, building or crate is between the car

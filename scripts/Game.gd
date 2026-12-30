@@ -19,6 +19,8 @@ var sun: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var day_night: Node
 var _sky_material: ShaderMaterial
+var graphics_extras = null
+var planar_reflection = null
 
 # Phone auto resolution: starts at the preset scale and steps down when the
 # frame rate drops, then steps back up when there is headroom again.
@@ -31,6 +33,7 @@ var _adapt_frames := 0
 var _adapt_cooldown := 0.0
 
 # Game modes picked in the lobby: 0 = Free Roam, 1 = Speed Run, 2 = Drift Attack, 3 = Race.
+const WMAT = preload("res://scripts/world/WorldMaterials.gd")
 const SPEED_RUN_TIME := 60.0
 const DRIFT_ATTACK_TIME := 60.0
 const RACE_LAPS := 3
@@ -60,11 +63,11 @@ var _rain_particles: CPUParticles3D
 # props drop sooner), density = world prop/building fill (0..1), smoke = drift
 # puffs. Shadow ranges, fog, LOD and density are trimmed for phone GPUs.
 const GRAPHICS_PRESETS := [
-	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "cascades": 2, "far": 900.0, "fog": 0.0060, "lod": 2.0, "density": 0.35, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0},
-	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.2, "cascades": 2, "far": 1300.0, "fog": 0.0035, "lod": 1.5, "density": 0.60, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0},
-	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 110.0, "shadow_blur": 1.4, "cascades": 4, "far": 1700.0, "fog": 0.0020, "lod": 1.1, "density": 0.85, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0},
-	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 200.0, "shadow_blur": 1.0, "cascades": 4, "far": 2300.0, "fog": 0.0013, "lod": 0.8, "density": 1.0, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0},
-	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 320.0, "shadow_blur": 0.8, "cascades": 4, "far": 4000.0, "fog": 0.0008, "lod": 0.5, "density": 1.0, "smoke": 48, "beams": true, "fill": true, "ambient": 0.30, "beam_range": 60.0, "ultra_high": true},
+	{"scale": 0.65, "msaa": 0, "shadows": false, "shadow_distance": 0.0, "shadow_blur": 1.0, "cascades": 2, "far": 900.0, "fog": 0.0060, "lod": 2.0, "density": 0.35, "smoke": 4, "beams": false, "fill": false, "ambient": 0.22, "beam_range": 20.0, "post": false, "motion_blur": false, "grade": 0.0, "vignette": 0.0, "planar": false, "light_cones": false, "particles": false, "wind": 0.5, "clouds": 0.0, "atmosphere": 0.5, "bloom": false, "glow": 0.0, "fog_banks": false, "smoke_plumes": false, "godrays": false, "heat_haze": false, "ripple": 0.4},
+	{"scale": 0.80, "msaa": 0, "shadows": true, "shadow_distance": 60.0, "shadow_blur": 2.2, "cascades": 2, "far": 1300.0, "fog": 0.0035, "lod": 1.5, "density": 0.60, "smoke": 10, "beams": true, "fill": true, "ambient": 0.24, "beam_range": 24.0, "post": true, "motion_blur": true, "grade": 0.72, "vignette": 0.28, "planar": true, "light_cones": true, "particles": true, "wind": 0.9, "clouds": 0.36, "atmosphere": 0.8, "bloom": true, "glow": 0.55, "fog_banks": true, "smoke_plumes": true, "godrays": true, "heat_haze": true, "ripple": 1.0},
+	{"scale": 1.00, "msaa": 1, "shadows": true, "shadow_distance": 110.0, "shadow_blur": 1.4, "cascades": 4, "far": 1700.0, "fog": 0.0020, "lod": 1.1, "density": 0.85, "smoke": 20, "beams": true, "fill": true, "ambient": 0.26, "beam_range": 34.0, "post": true, "motion_blur": true, "grade": 0.80, "vignette": 0.32, "planar": true, "light_cones": true, "particles": true, "wind": 1.0, "clouds": 0.44, "atmosphere": 0.9, "bloom": true, "glow": 0.68, "fog_banks": true, "smoke_plumes": true, "godrays": true, "heat_haze": true, "ripple": 1.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 200.0, "shadow_blur": 1.0, "cascades": 4, "far": 2300.0, "fog": 0.0013, "lod": 0.8, "density": 1.0, "smoke": 28, "beams": true, "fill": true, "ambient": 0.28, "beam_range": 40.0, "post": true, "motion_blur": true, "grade": 0.86, "vignette": 0.36, "planar": true, "light_cones": true, "particles": true, "wind": 1.1, "clouds": 0.52, "atmosphere": 1.0, "bloom": true, "glow": 0.78, "fog_banks": true, "smoke_plumes": true, "godrays": true, "heat_haze": true, "ripple": 1.0},
+	{"scale": 1.00, "msaa": 2, "shadows": true, "shadow_distance": 320.0, "shadow_blur": 0.8, "cascades": 4, "far": 4000.0, "fog": 0.0008, "lod": 0.5, "density": 1.0, "smoke": 48, "beams": true, "fill": true, "ambient": 0.30, "beam_range": 60.0, "ultra_high": true, "post": true, "motion_blur": true, "grade": 0.92, "vignette": 0.40, "planar": true, "light_cones": true, "particles": true, "wind": 1.25, "clouds": 0.60, "atmosphere": 1.1, "bloom": true, "glow": 0.88, "fog_banks": true, "smoke_plumes": true, "godrays": true, "heat_haze": true, "ripple": 1.0},
 ]
 
 
@@ -83,6 +86,7 @@ func _ready() -> void:
 	_spawn_car()
 	_build_traffic()
 	_build_camera()
+	_build_visual_extras()
 	_build_radio()
 	_build_hud()
 	_build_pause_menu()
@@ -114,7 +118,7 @@ func _build_environment() -> void:
 	_sky_material.shader = preload("res://scripts/daynight_sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	sky.radiance_size = Sky.RADIANCE_SIZE_128 if not Settings.is_mobile() else Sky.RADIANCE_SIZE_64
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
@@ -122,9 +126,11 @@ func _build_environment() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	# Low ambient keeps the asphalt dark; a light sky washes everything out.
 	environment.ambient_light_energy = 0.26
-	environment.ambient_light_sky_contribution = 0.7
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 0.95
+	environment.ambient_light_sky_contribution = 0.85
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_exposure = 0.90
+	environment.tonemap_white = 4.0
 
 	# Light distance fog: the far city fades into the sky. This adds real depth
 	# for almost no GPU cost (it is per-pixel, not a pass over the scene).
@@ -154,9 +160,18 @@ func _build_environment() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	# Single DirectionalLight3D: no fill light and no moon light, so there is
-	# only one shadow-casting sun. Ambient (DayNight) fills the shadow side.
-	fill_light = null
+	# Bounced fill light: one extra non-shadowed DirectionalLight3D aimed
+	# upward and warm, so undersides and shaded faces pick up ground bounce.
+	# It is still the only fill light, and only the sun casts shadows.
+	fill_light = DirectionalLight3D.new()
+	fill_light.name = "BounceLight"
+	fill_light.rotation_degrees = Vector3(104.0, 28.0, 0.0)
+	fill_light.light_color = Color(1.0, 0.82, 0.64)
+	fill_light.light_energy = 0.28
+	fill_light.light_specular = 0.0
+	fill_light.shadow_enabled = false
+	fill_light.visible = false
+	add_child(fill_light)
 
 
 func _spawn_car() -> void:
@@ -224,6 +239,22 @@ func _build_camera() -> void:
 	add_child(camera_rig)
 	camera_rig.target = car
 	camera_rig.global_position = car.global_position + Vector3(0.0, 3.2, 8.0)
+
+
+## Post FX (motion blur + colour grade), ambient dust and water planar
+## reflections. Built after the camera so they can bind to it.
+func _build_visual_extras() -> void:
+	graphics_extras = preload("res://scripts/GraphicsExtras.gd").new()
+	graphics_extras.name = "GraphicsExtras"
+	add_child(graphics_extras)
+	graphics_extras.setup(self, car)
+	planar_reflection = preload("res://scripts/PlanarReflection.gd").new()
+	planar_reflection.name = "PlanarReflection"
+	add_child(planar_reflection)
+	var cam: Camera3D = null
+	if camera_rig != null:
+		cam = camera_rig.camera as Camera3D
+	planar_reflection.setup(world, world.water, cam)
 
 
 func _build_radio() -> void:
@@ -618,6 +649,8 @@ func apply_debug_info() -> void:
 func _apply_graphics() -> void:
 	var preset := clampi(int(Settings.graphics), 0, GRAPHICS_PRESETS.size() - 1)
 	var quality: Dictionary = GRAPHICS_PRESETS[preset]
+	var mobile := Settings.is_mobile()
+	var post_grade: bool = bool(quality.get("post", false)) and not mobile
 	_preset_scale = clampf(float(quality.scale), 0.3, 1.0)
 	_min_scale = maxf(0.45, _preset_scale * 0.65)
 	_current_scale = _preset_scale
@@ -642,14 +675,30 @@ func _apply_graphics() -> void:
 		# Rain adds denser fog, and this must hold after a preset change.
 		environment.fog_enabled = true
 		environment.fog_density = maxf(float(quality.fog), 0.012) if _rain else float(quality.fog)
-		environment.adjustment_enabled = bool(quality.fill)
+		environment.adjustment_enabled = not post_grade
 		var ultra_high := bool(quality.get("ultra_high", false))
 		# Ultra High only: volumetric horizon fog + SSR where supported.
-		environment.volumetric_fog_enabled = ultra_high
-		environment.ssr_enabled = ultra_high
+		var forward_plus: bool = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+		environment.volumetric_fog_enabled = ultra_high and forward_plus
+		environment.ssr_enabled = ultra_high and forward_plus
+		# Emissive / HDR bloom through the Environment glow pass (desktop tiers).
+		environment.glow_enabled = bool(quality.get("bloom", false)) and not mobile
+		if environment.glow_enabled:
+			environment.glow_intensity = float(quality.get("glow", 0.6))
+			environment.glow_strength = 0.95
+			environment.glow_bloom = 0.12
+			environment.glow_hdr_threshold = 1.15
+			environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	if day_night != null:
 		day_night.set_shadow_allowed(bool(quality.shadows))
 		day_night.set_base_ambient(float(quality.ambient))
+		var clouds := float(quality.get("clouds", 0.0))
+		var atmosphere := float(quality.get("atmosphere", 0.8))
+		if mobile:
+			clouds = 0.0 if preset < 2 else clouds * 0.45
+			atmosphere *= 0.75
+		day_night.set_sky_extras(clouds, atmosphere)
+	WMAT.set_wind_strength(float(quality.get("wind", 1.0)))
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.scaling_3d_scale = _current_scale
@@ -673,6 +722,10 @@ func _apply_graphics() -> void:
 		traffic.set_quality(preset)
 	if world != null and world.has_method("set_quality"):
 		world.set_quality(preset, quality)
+	if graphics_extras != null:
+		graphics_extras.apply_quality(preset, quality)
+	if planar_reflection != null:
+		planar_reflection.set_enabled(bool(quality.get("planar", false)) and not mobile)
 
 
 func _money(value: int) -> String:
@@ -750,6 +803,7 @@ func set_rain(on: bool) -> void:
 			_apply_graphics()
 	if car != null:
 		car.rain_wet = on
+	WMAT.set_road_wetness(1.0 if on else 0.0)
 
 
 func is_raining() -> bool:

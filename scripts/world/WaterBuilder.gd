@@ -7,6 +7,9 @@ const C = preload("res://scripts/world/MapConfig.gd")
 static func build() -> MeshInstance3D:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(7000.0, 7000.0)
+	# Grid for gentle vertex swell displacement in the water shader.
+	pm.subdivide_width = 48
+	pm.subdivide_depth = 48
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/world_water.gdshader")
 	pm.material = mat

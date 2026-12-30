@@ -1138,7 +1138,9 @@ func _pier(variant: int) -> Dictionary:
 	for k in 9:
 		var z := -length * 0.5 + 2.0 + float(k) * (length - 4.0) / 8.0
 		for sx in [-4.3, 4.3]:
-			_g.cylinder("trim", Vector3(float(sx), -9.0, z), 0.48, 0.48, 9.0, 8, false)
+			# Pilings stop at the water line (deck base is 1.6 m above water),
+			# so the planar water mirror never reflects submerged geometry.
+			_g.cylinder("trim", Vector3(float(sx), -1.6, z), 0.48, 0.48, 1.6, 8, false)
 	_g.box("trim", Vector3(0.0, -1.0, -length * 0.5 + 0.4), Vector3(10.4, 0.5, 0.8))
 	for k in 6:
 		var z2 := -length * 0.5 + 4.0 + float(k) * (length - 8.0) / 5.0
